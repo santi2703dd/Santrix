@@ -736,14 +736,15 @@ app.post('/api/caja/cerrar', h(async (req, res) => {
 
     const diferencia = contado - esperado;
 
-    await client.query(`
+       await client.query(`
       UPDATE cajas
       SET estado='cerrada',
           cerrada_en=NOW(),
-          monto_final=$1,
-          diferencia=$2
-      WHERE id=$3
-    `, [contado, diferencia, c.id]);
+          monto_esperado=$1,
+          monto_contado=$2,
+          diferencia=$3
+      WHERE id=$4
+    `, [esperado, contado, diferencia, c.id]);
 
     return { esperado, contado, diferencia };
   });
