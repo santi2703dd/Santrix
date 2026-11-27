@@ -1,4 +1,3 @@
-
 const express = require('express');
 const crypto = require('crypto');
 const pg = require('pg');
@@ -51,53 +50,37 @@ const UNIDADES = ['unidad', 'kg', 'g'];
 
 const leerUnidad = valor => {
   const unidad = String(valor || 'unidad').toLowerCase();
-
   if (!UNIDADES.includes(unidad)) {
     throw new Error('La unidad de medida debe ser unidad, kg o g.');
   }
-
   return unidad;
 };
 
 const cantidadValida = valor => {
   const n = Number(valor);
-
   return Number.isFinite(n) &&
     n > 0 &&
     n <= 999999999 &&
     Math.abs(n * 1000 - Math.round(n * 1000)) < 0.000001;
 };
 
-const leerCantidad = (
-  valor,
-  unidad = 'unidad',
-  nombre = 'Cantidad'
-) => {
+const leerCantidad = (valor, unidad = 'unidad', nombre = 'Cantidad') => {
   const n = Number(valor);
-
   if (!cantidadValida(valor)) {
-    throw new Error(
-      `${nombre} debe ser mayor que cero y tener máximo 3 decimales.`
-    );
+    throw new Error(`${nombre} debe ser mayor que cero y tener máximo 3 decimales.`);
   }
-
-  if (
-    (unidad === 'unidad' || unidad === 'g') &&
-    !Number.isInteger(n)
-  ) {
+  if ((unidad === 'unidad' || unidad === 'g') && !Number.isInteger(n)) {
     throw new Error(
       unidad === 'unidad'
         ? 'Los productos por unidad deben manejar cantidades enteras.'
         : 'Las cantidades en gramos deben ser números enteros.'
     );
   }
-
   return Number(n.toFixed(3));
 };
 
 const leerNoNegativo = (valor, nombre) => {
   const n = Number(valor);
-
   if (
     !Number.isFinite(n) ||
     n < 0 ||
@@ -106,7 +89,6 @@ const leerNoNegativo = (valor, nombre) => {
   ) {
     throw new Error(`${nombre} no es válido.`);
   }
-
   return Number(n.toFixed(3));
 };
 
@@ -115,26 +97,19 @@ const leerNoNegativo = (valor, nombre) => {
 // =========================================
 
 const esMaestra = async clave => {
-  const master = (
-    await q("SELECT v FROM config WHERE k='master'")
-  )[0];
-
+  const master = (await q("SELECT v FROM config WHERE k='master'"))[0];
   if (master) return master.v === sign(clave);
-
   return clave === process.env.APP_PASS;
 };
 
 const claveValida = async clave => {
   clave = String(clave || '');
-
   if (clave.length < 4) {
     throw new Error('La clave debe tener mínimo 4 caracteres');
   }
-
   if (await esMaestra(clave)) {
     throw new Error('La nueva clave debe ser diferente');
   }
-
   return sign(clave);
 };
 
@@ -144,15 +119,10 @@ app.post('/api/login', h(async (req, res) => {
   const adminUser = String(process.env.APP_USER || 'ADMIN').toUpperCase();
 
   if (usuario !== adminUser || !clave) {
-    return res.status(403).json({
-      error: 'Usuario o clave incorrectos'
-    });
+    return res.status(403).json({ error: 'Usuario o clave incorrectos' });
   }
-
   if (!(await esMaestra(clave))) {
-    return res.status(403).json({
-      error: 'Usuario o clave incorrectos'
-    });
+    return res.status(403).json({ error: 'Usuario o clave incorrectos' });
   }
 
   const timestamp = Date.now().toString();
@@ -168,17 +138,12 @@ app.post('/api/login', h(async (req, res) => {
 }));
 
 app.post('/api/logout', (req, res) => {
-  res.setHeader(
-    'Set-Cookie',
-    's=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax'
-  );
-
+  res.setHeader('Set-Cookie', 's=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax');
   res.json({ ok: 1 });
 });
 
 app.use('/api', (req, res, next) => {
-  const cookie = (req.headers.cookie || '')
-    .match(/s=(\d+)\.([\w-]+)\.([a-f0-9]+)/);
+  const cookie = (req.headers.cookie || '').match(/s=(\d+)\.([\w-]+)\.([a-f0-9]+)/);
 
   if (cookie) {
     const timestamp = Number(cookie[1]);
@@ -190,15 +155,11 @@ app.use('/api', (req, res, next) => {
       timestamp <= Date.now() &&
       Date.now() - timestamp < 43200000 &&
       signature.length === expected.length &&
-      crypto.timingSafeEqual(
-        Buffer.from(signature),
-        Buffer.from(expected)
-      );
+      crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
 
     if (valid) {
       try {
         const nombre = Buffer.from(payload, 'base64url').toString();
-
         if (nombre === 'Administrador') {
           req.cajero = 'Administrador';
           return next();
@@ -206,7 +167,6 @@ app.use('/api', (req, res, next) => {
       } catch (error) {}
     }
   }
-
   res.status(401).json({ error: 'No autorizado' });
 });
 
@@ -230,21 +190,13 @@ app.get('/api/productos', h(async (req, res) => {
 
 app.post('/api/productos', h(async (req, res) => {
   const b = req.body;
-
   const nombre = String(b.nombre || '').trim();
-
-  if (!nombre) {
-    throw new Error('El nombre del producto es obligatorio');
-  }
+  if (!nombre) throw new Error('El nombre del producto es obligatorio');
 
   const precio = Number(b.precio ?? 0);
   const costo = Number(b.costo ?? 0);
 
-  if (
-    ![precio, costo].every(
-      n => Number.isFinite(n) && n >= 0 && n <= 999999999
-    )
-  ) {
+  if (![precio, costo].every(n => Number.isFinite(n) && n >= 0 && n <= 999999999)) {
     throw new Error('Precio o costo inválido.');
   }
 
@@ -252,79 +204,40 @@ app.post('/api/productos', h(async (req, res) => {
   const stock = leerNoNegativo(b.stock ?? 0, 'Stock');
   const minimo = leerNoNegativo(b.stock_minimo ?? 0, 'Stock mínimo');
 
-  if (
-    (unidad === 'unidad' || unidad === 'g') &&
-    (!Number.isInteger(stock) || !Number.isInteger(minimo))
-  ) {
-    throw new Error(
-      unidad === 'unidad'
-        ? 'El stock de productos por unidad debe ser entero.'
-        : 'El stock de productos en gramos debe ser entero.'
-    );
+  if ((unidad === 'unidad' || unidad === 'g') && (!Number.isInteger(stock) || !Number.isInteger(minimo))) {
+    throw new Error(unidad === 'unidad' ? 'El stock de productos por unidad debe ser entero.' : 'El stock de productos en gramos debe ser entero.');
   }
 
-  const values = [
-    nombre,
-    b.codigo_barras || null,
-    b.atajo || null,
-    precio,
-    costo,
-    stock,
-    minimo,
-    unidad
-  ];
+  const values = [nombre, b.codigo_barras || null, b.atajo || null, precio, costo, stock, minimo, unidad];
 
   try {
     if (b.id) {
       await q(`
         UPDATE productos
-        SET nombre=$1,
-            codigo_barras=$2,
-            atajo=$3,
-            precio=$4,
-            costo=$5,
-            stock=$6,
-            stock_minimo=$7,
-            unidad_medida=$8
+        SET nombre=$1, codigo_barras=$2, atajo=$3, precio=$4, costo=$5, stock=$6, stock_minimo=$7, unidad_medida=$8
         WHERE id=$9
       `, [...values, b.id]);
     } else {
       await q(`
-        INSERT INTO productos(
-          nombre,
-          codigo_barras,
-          atajo,
-          precio,
-          costo,
-          stock,
-          stock_minimo,
-          unidad_medida
-        )
+        INSERT INTO productos(nombre, codigo_barras, atajo, precio, costo, stock, stock_minimo, unidad_medida)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8)
       `, values);
     }
   } catch (error) {
     if (error.code === '23505') {
-      throw new Error(
-        'Ese código de barras o atajo ya lo usa otro producto'
-      );
+      throw new Error('Ese código de barras o atajo ya lo usa otro producto');
     }
-
     throw error;
   }
-
   res.json({ ok: 1 });
 }));
 
 app.delete('/api/productos/:id', h(async (req, res) => {
   await q(`
     UPDATE productos
-    SET activo=FALSE,
-        codigo_barras=NULL,
-        atajo=NULL
+    SET activo=FALSE, codigo_barras=NULL, atajo=NULL
     WHERE id=$1
   `, [req.params.id]);
-
   res.json({ ok: 1 });
 }));
 
@@ -345,8 +258,7 @@ app.get('/api/cuentas', h(async (req, res) => {
             'cantidad', i.cantidad,
             'precio', i.precio_unitario,
             'unidad_medida', COALESCE(p.unidad_medida,'unidad')
-          )
-          ORDER BY i.id
+          ) ORDER BY i.id
         ) FILTER (WHERE i.id IS NOT NULL),
         '[]'
       ) AS items
@@ -360,17 +272,11 @@ app.get('/api/cuentas', h(async (req, res) => {
 }));
 
 app.post('/api/cuentas', h(async (req, res) => {
-  const cuenta = (
-    await q(`
-      INSERT INTO cuentas(nombre)
-      VALUES(
-        'Cuenta ' ||
-        (COALESCE((SELECT MAX(id) FROM cuentas), 0) + 1)
-      )
-      RETURNING id
-    `)
-  )[0];
-
+  const cuenta = (await q(`
+    INSERT INTO cuentas(nombre)
+    VALUES('Cuenta ' || (COALESCE((SELECT MAX(id) FROM cuentas), 0) + 1))
+    RETURNING id
+  `))[0];
   res.json(cuenta);
 }));
 
@@ -381,81 +287,41 @@ app.post('/api/cuentas', h(async (req, res) => {
 app.post('/api/cuentas/:id/agregar', h(async (req, res) => {
   await tx(async client => {
     const cuenta = await client.query(`
-      SELECT id
-      FROM cuentas
-      WHERE id=$1 AND estado='abierta'
-      FOR UPDATE
+      SELECT id FROM cuentas WHERE id=$1 AND estado='abierta' FOR UPDATE
     `, [req.params.id]);
 
-    if (!cuenta.rowCount) {
-      throw new Error('La cuenta ya no está abierta.');
-    }
+    if (!cuenta.rowCount) throw new Error('La cuenta ya no está abierta.');
 
     const producto = await client.query(`
-      SELECT
-        id,
-        nombre,
-        stock,
-        precio,
-        COALESCE(unidad_medida,'unidad') AS unidad_medida
-      FROM productos
-      WHERE id=$1 AND activo=TRUE
-      FOR UPDATE
+      SELECT id, nombre, stock, precio, COALESCE(unidad_medida,'unidad') AS unidad_medida
+      FROM productos WHERE id=$1 AND activo=TRUE FOR UPDATE
     `, [req.body.producto_id]);
 
-    if (!producto.rowCount) {
-      throw new Error('El producto no existe o está inactivo.');
-    }
+    if (!producto.rowCount) throw new Error('El producto no existe o está inactivo.');
 
     const p = producto.rows[0];
-
-    const cantidad = leerCantidad(
-      req.body.cantidad ?? 1,
-      p.unidad_medida
-    );
+    const cantidad = leerCantidad(req.body.cantidad ?? 1, p.unidad_medida);
 
     const item = await client.query(`
-      SELECT id,cantidad
-      FROM cuenta_items
-      WHERE cuenta_id=$1 AND producto_id=$2
-      FOR UPDATE
+      SELECT id,cantidad FROM cuenta_items WHERE cuenta_id=$1 AND producto_id=$2 FOR UPDATE
     `, [req.params.id, req.body.producto_id]);
 
-    const actual = item.rowCount
-      ? Number(item.rows[0].cantidad)
-      : 0;
-
+    const actual = item.rowCount ? Number(item.rows[0].cantidad) : 0;
     const nueva = Number((actual + cantidad).toFixed(3));
 
     if (nueva > Number(p.stock) + 0.0000001) {
-      throw new Error(
-        `Stock insuficiente de "${p.nombre}". Disponible: ${p.stock} ${p.unidad_medida}.`
-      );
+      throw new Error(`Stock insuficiente de "${p.nombre}". Disponible: ${p.stock} ${p.unidad_medida}.`);
     }
 
     if (item.rowCount) {
-      await client.query(
-        'UPDATE cuenta_items SET cantidad=$2 WHERE id=$1',
-        [item.rows[0].id, nueva]
-      );
+      await client.query('UPDATE cuenta_items SET cantidad=$2 WHERE id=$1', [item.rows[0].id, nueva]);
     } else {
       await client.query(`
-        INSERT INTO cuenta_items(
-          cuenta_id,
-          producto_id,
-          cantidad,
-          precio_unitario
-        )
+        INSERT INTO cuenta_items(cuenta_id, producto_id, cantidad, precio_unitario)
         VALUES($1,$2,$3,$4)
-      `, [
-        req.params.id,
-        req.body.producto_id,
-        cantidad,
-        p.precio
-      ]);
+      `, [req.params.id, req.body.producto_id, cantidad, p.precio]);
     }
   });
-
   res.json({ ok: 1 });
 }));
 
@@ -464,20 +330,12 @@ app.post('/api/cuentas/:id/agregar', h(async (req, res) => {
 // =========================================
 
 app.post('/api/items/:id', h(async (req, res) => {
-  const esAbsoluta =
-    Object.prototype.hasOwnProperty.call(req.body, 'cantidad');
-
+  const esAbsoluta = Object.prototype.hasOwnProperty.call(req.body, 'cantidad');
   const delta = Number(req.body.delta);
 
   await tx(async client => {
     const item = await client.query(`
-      SELECT
-        i.id,
-        i.cuenta_id,
-        i.producto_id,
-        i.cantidad,
-        p.stock,
-        COALESCE(p.unidad_medida,'unidad') AS unidad_medida
+      SELECT i.id, i.cuenta_id, i.producto_id, i.cantidad, p.stock, COALESCE(p.unidad_medida,'unidad') AS unidad_medida
       FROM cuenta_items i
       JOIN productos p ON p.id=i.producto_id
       JOIN cuentas c ON c.id=i.cuenta_id
@@ -485,41 +343,26 @@ app.post('/api/items/:id', h(async (req, res) => {
       FOR UPDATE OF i,p
     `, [req.params.id]);
 
-    if (!item.rowCount) {
-      throw new Error('El producto ya no está en la cuenta.');
-    }
+    if (!item.rowCount) throw new Error('El producto ya no está en la cuenta.');
 
     const i = item.rows[0];
-
     const nueva = esAbsoluta
       ? leerNoNegativo(req.body.cantidad, 'Cantidad')
       : Number((Number(i.cantidad) + delta).toFixed(3));
 
-    if (!Number.isFinite(nueva) || nueva < 0) {
-      throw new Error('La cantidad no es válida.');
-    }
+    if (!Number.isFinite(nueva) || nueva < 0) throw new Error('La cantidad no es válida.');
 
     if (nueva > Number(i.stock) + 0.0000001) {
-      throw new Error(
-        `Stock insuficiente. Disponible: ${i.stock} ${i.unidad_medida}.`
-      );
+      throw new Error(`Stock insuficiente. Disponible: ${i.stock} ${i.unidad_medida}.`);
     }
 
     if (nueva === 0) {
-      await client.query(
-        'DELETE FROM cuenta_items WHERE id=$1',
-        [i.id]
-      );
+      await client.query('DELETE FROM cuenta_items WHERE id=$1', [i.id]);
     } else {
       leerCantidad(nueva, i.unidad_medida);
-
-      await client.query(
-        'UPDATE cuenta_items SET cantidad=$2 WHERE id=$1',
-        [i.id, nueva]
-      );
+      await client.query('UPDATE cuenta_items SET cantidad=$2 WHERE id=$1', [i.id, nueva]);
     }
   });
-
   res.json({ ok: 1 });
 }));
 
@@ -537,65 +380,37 @@ app.post('/api/cuentas/:id/cobrar', h(async (req, res) => {
 
   const ventaId = await tx(async client => {
     const cuenta = await client.query(`
-      SELECT id
-      FROM cuentas
-      WHERE id=$1 AND estado='abierta'
-      FOR UPDATE
+      SELECT id FROM cuentas WHERE id=$1 AND estado='abierta' FOR UPDATE
     `, [req.params.id]);
 
-    if (!cuenta.rowCount) {
-      throw new Error('La cuenta no existe o ya fue cerrada.');
-    }
+    if (!cuenta.rowCount) throw new Error('La cuenta no existe o ya fue cerrada.');
 
     const items = await client.query(`
-      SELECT
-        i.id,
-        i.producto_id,
-        i.cantidad,
-        i.precio_unitario,
-        p.nombre,
-        p.stock,
-        COALESCE(p.unidad_medida,'unidad') AS unidad_medida
+      SELECT i.id, i.producto_id, i.cantidad, i.precio_unitario, p.nombre, p.stock, COALESCE(p.unidad_medida,'unidad') AS unidad_medida
       FROM cuenta_items i
       JOIN productos p ON p.id=i.producto_id
       WHERE i.cuenta_id=$1
       FOR UPDATE OF i,p
     `, [req.params.id]);
 
-    if (!items.rowCount) {
-      throw new Error('La cuenta no tiene productos.');
-    }
+    if (!items.rowCount) throw new Error('La cuenta no tiene productos.');
 
     let total = 0;
-
     for (const item of items.rows) {
       const cantidad = Number(item.cantidad);
-
       if (cantidad > Number(item.stock) + 0.0000001) {
-        throw new Error(
-          `Stock insuficiente de "${item.nombre}". Disponible: ${item.stock} ${item.unidad_medida}.`
-        );
+        throw new Error(`Stock insuficiente de "${item.nombre}". Disponible: ${item.stock} ${item.unidad_medida}.`);
       }
-
       total += cantidad * Number(item.precio_unitario);
     }
 
-    if (metodo === 'efectivo' && pagado < total) {
-      throw new Error('Dinero insuficiente.');
-    }
+    if (metodo === 'efectivo' && pagado < total) throw new Error('Dinero insuficiente.');
 
     for (const item of items.rows) {
-      await client.query(
-        'UPDATE productos SET stock=stock-$1::numeric WHERE id=$2',
-        [item.cantidad, item.producto_id]
-      );
+      await client.query('UPDATE productos SET stock=stock-$1::numeric WHERE id=$2', [item.cantidad, item.producto_id]);
     }
 
-    const result = await client.query(
-      'SELECT cobrar_cuenta($1,$2,$3) AS venta_id',
-      [req.params.id, metodo, pagado]
-    );
-
+    const result = await client.query('SELECT cobrar_cuenta($1,$2,$3) AS venta_id', [req.params.id, metodo, pagado]);
     return result.rows[0].venta_id;
   });
 
@@ -608,17 +423,9 @@ app.post('/api/cuentas/:id/cobrar', h(async (req, res) => {
 
 app.delete('/api/cuentas/:id', h(async (req, res) => {
   await tx(async client => {
-    await client.query(
-      'DELETE FROM cuenta_items WHERE cuenta_id=$1',
-      [req.params.id]
-    );
-
-    await client.query(
-      "DELETE FROM cuentas WHERE id=$1 AND estado='abierta'",
-      [req.params.id]
-    );
+    await client.query('DELETE FROM cuenta_items WHERE cuenta_id=$1', [req.params.id]);
+    await client.query("DELETE FROM cuentas WHERE id=$1 AND estado='abierta'", [req.params.id]);
   });
-
   res.json({ ok: 1 });
 }));
 
@@ -630,19 +437,16 @@ app.post('/api/clave', h(async (req, res) => {
   const claveActual = String(req.body.actual || '');
   const claveNueva = await claveValida(req.body.nueva);
 
-  if (!(await esMaestra(claveActual))) {
-    throw new Error('La clave actual es incorrecta.');
-  }
+  if (!(await esMaestra(claveActual))) throw new Error('La clave actual es incorrecta.');
 
   await q(`
-    INSERT INTO config(k,v)
-    VALUES('master',$1)
-    ON CONFLICT(k)
-    DO UPDATE SET v=EXCLUDED.v
+    INSERT INTO config(k,v) VALUES('master',$1)
+    ON CONFLICT(k) DO UPDATE SET v=EXCLUDED.v
   `, [claveNueva]);
 
   res.json({ ok: 1 });
 }));
+
 // =========================================
 // CAJA
 // =========================================
@@ -650,41 +454,22 @@ app.post('/api/clave', h(async (req, res) => {
 app.get('/api/caja', h(async (req, res) => {
   const rows = await q(`
     SELECT c.*,
-      COALESCE((
-        SELECT SUM(total)
-        FROM ventas
-        WHERE caja_id = c.id
-          AND metodo_pago = 'efectivo'
-      ), 0) AS ventas,
-      COALESCE((
-        SELECT SUM(total)
-        FROM ventas
-        WHERE caja_id = c.id
-          AND metodo_pago = 'nequi'
-      ), 0) AS nequi
+      COALESCE((SELECT SUM(total) FROM ventas WHERE caja_id = c.id AND metodo_pago = 'efectivo'), 0) AS ventas,
+      COALESCE((SELECT SUM(total) FROM ventas WHERE caja_id = c.id AND metodo_pago = 'nequi'), 0) AS nequi
     FROM cajas c
     WHERE estado = 'abierta'
     ORDER BY id DESC
     LIMIT 1
   `);
-
   res.json(rows[0] || null);
 }));
 
 app.post('/api/caja/abrir', h(async (req, res) => {
   const monto = Number(req.body.monto || 0);
+  if (!Number.isFinite(monto) || monto < 0) throw new Error('Monto inicial inválido.');
 
-  if (!Number.isFinite(monto) || monto < 0) {
-    throw new Error('Monto inicial inválido.');
-  }
-
-  const abierta = (
-    await q("SELECT id FROM cajas WHERE estado='abierta' LIMIT 1")
-  )[0];
-
-  if (abierta) {
-    throw new Error('Ya existe una caja abierta.');
-  }
+  const abierta = (await q("SELECT id FROM cajas WHERE estado='abierta' LIMIT 1"))[0];
+  if (abierta) throw new Error('Ya existe una caja abierta.');
 
   const result = await q(`
     INSERT INTO cajas(monto_inicial, estado, abierta_en)
@@ -697,28 +482,13 @@ app.post('/api/caja/abrir', h(async (req, res) => {
 
 app.post('/api/caja/cerrar', h(async (req, res) => {
   const contado = Number(req.body.contado);
-
-  if (!Number.isFinite(contado) || contado < 0) {
-    throw new Error('El valor contado no es válido.');
-  }
+  if (!Number.isFinite(contado) || contado < 0) throw new Error('El valor contado no es válido.');
 
   const result = await tx(async client => {
     const caja = await client.query(`
       SELECT c.*,
-        COALESCE(
-          (
-            SELECT SUM(total)
-            FROM ventas
-            WHERE caja_id=c.id AND metodo_pago='efectivo'
-          ),0
-        ) AS ventas,
-        COALESCE(
-          (
-            SELECT SUM(total)
-            FROM ventas
-            WHERE caja_id=c.id AND metodo_pago='nequi'
-          ),0
-        ) AS nequi
+        COALESCE((SELECT SUM(total) FROM ventas WHERE caja_id=c.id AND metodo_pago='efectivo'),0) AS ventas,
+        COALESCE((SELECT SUM(total) FROM ventas WHERE caja_id=c.id AND metodo_pago='nequi'),0) AS nequi
       FROM cajas c
       WHERE estado='abierta'
       ORDER BY id DESC
@@ -726,17 +496,13 @@ app.post('/api/caja/cerrar', h(async (req, res) => {
       FOR UPDATE
     `);
 
-    if (!caja.rowCount) {
-      throw new Error('No hay una caja abierta.');
-    }
+    if (!caja.rowCount) throw new Error('No hay una caja abierta.');
 
     const c = caja.rows[0];
-    const esperado =
-      Number(c.monto_inicial) + Number(c.ventas);
-
+    const esperado = Number(c.monto_inicial) + Number(c.ventas);
     const diferencia = contado - esperado;
 
-       await client.query(`
+    await client.query(`
       UPDATE cajas
       SET estado='cerrada',
           cerrada_en=NOW(),
@@ -760,64 +526,45 @@ app.get('/api/stats', h(async (req, res) => {
   const [d, m, a, c, p, top] = await Promise.all([
     q(`
       SELECT
-        TO_CHAR(fecha,'DD/MM/YYYY') AS k,
+        TO_CHAR(fecha::date, 'DD/MM/YYYY') AS k,
         COUNT(*)::int AS num_ventas,
         SUM(total) AS total
       FROM ventas
-      WHERE fecha::date=CURRENT_DATE
+      WHERE fecha::date = CURRENT_DATE
       GROUP BY fecha::date
       ORDER BY fecha::date DESC
     `),
-
     q(`
       SELECT
-        TO_CHAR(fecha,'MM/YYYY') AS k,
+        TO_CHAR(DATE_TRUNC('month', fecha), 'MM/YYYY') AS k,
         COUNT(*)::int AS num_ventas,
         SUM(total) AS total
       FROM ventas
-      WHERE DATE_TRUNC('month',fecha)=DATE_TRUNC('month',CURRENT_DATE)
-      GROUP BY DATE_TRUNC('month',fecha)
+      WHERE DATE_TRUNC('month', fecha) = DATE_TRUNC('month', CURRENT_DATE)
+      GROUP BY DATE_TRUNC('month', fecha)
+      ORDER BY DATE_TRUNC('month', fecha)
     `),
-
     q(`
       SELECT
-        TO_CHAR(fecha,'YYYY') AS k,
+        TO_CHAR(DATE_TRUNC('year', fecha), 'YYYY') AS k,
         COUNT(*)::int AS num_ventas,
         SUM(total) AS total
       FROM ventas
-      WHERE DATE_TRUNC('year',fecha)=DATE_TRUNC('year',CURRENT_DATE)
-      GROUP BY DATE_TRUNC('year',fecha)
+      WHERE DATE_TRUNC('year', fecha) = DATE_TRUNC('year', CURRENT_DATE)
+      GROUP BY DATE_TRUNC('year', fecha)
+      ORDER BY DATE_TRUNC('year', fecha)
     `),
-
     q(`
-      SELECT
-        cajero AS k,
-        COUNT(*)::int AS num_ventas,
-        SUM(total) AS total
-      FROM ventas
-      GROUP BY cajero
-      ORDER BY total DESC
+      SELECT cajero AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total
+      FROM ventas GROUP BY cajero ORDER BY total DESC
     `),
-
     q(`
-      SELECT
-        metodo_pago AS k,
-        COUNT(*)::int AS num_ventas,
-        SUM(total) AS total
-      FROM ventas
-      GROUP BY metodo_pago
-      ORDER BY total DESC
+      SELECT metodo_pago AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total
+      FROM ventas GROUP BY metodo_pago ORDER BY total DESC
     `),
-
     q(`
-      SELECT
-        nombre_producto AS nombre,
-        SUM(cantidad) AS cantidad,
-        SUM(subtotal) AS total
-      FROM venta_items
-      GROUP BY nombre_producto
-      ORDER BY total DESC
-      LIMIT 10
+      SELECT nombre_producto AS nombre, SUM(cantidad) AS cantidad, SUM(subtotal) AS total
+      FROM venta_items GROUP BY nombre_producto ORDER BY total DESC LIMIT 10
     `)
   ]);
 
@@ -831,13 +578,10 @@ app.get('/api/stats', h(async (req, res) => {
 app.use(express.static('public'));
 
 app.get('*', (req, res) => {
-  res.sendFile(
-    path.join(__dirname, 'public', 'index.html')
-  );
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 const PORT = process.env.PORT || 3000;
-
 app.listen(PORT, () => {
   console.log(`SANTRIX POS funcionando en puerto ${PORT}`);
 });
