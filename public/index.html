@@ -110,7 +110,7 @@ function cobro(){
  if(!caja){$('#v').innerHTML='<div class="card">Primero abra la caja en la pestaña <b>Caja</b>.</div>';return}
  const c=C.find(x=>x.id==cur);
  $('#v').innerHTML=`<div class="g"><div class="card">
-  <input id="sc" autocomplete="off" oninput="sug()" onkeydown="if(event.key==='Enter'){event.preventDefault();if(M.length)add(M[sel].id)}" placeholder="Escanee o escriba nombre / código" style="width:100%;font-size:18px"><div id="sg"></div>
+  <input id="sc" autocomplete="off" oninput="sug()" onkeydown="buscarEnter(event)" placeholder="Escanee o escriba nombre / código" style="width:100%;font-size:18px"><div id="sg"></div>
   ${c?`${c.items.length?`<table><tr><th>Producto</th><th>Cantidad</th><th class="r">Total</th></tr>${c.items.map(i=>{const u=i.unidad_medida||'unidad';return `<tr><td>${i.nombre}<div class="hint">${fmt(i.precio)} por ${unidadNombre(u)}</div></td><td><div class="qty-controls"><button onclick="qty(${i.id},-${u==='kg'?'0.001':'1'})">−</button><input class="qty-input" type="number" min="0" step="${pasoUnidad(u)}" value="${formatoCantidad(i.cantidad,u)}" onchange="setQty(${i.id},this.value)" aria-label="Cantidad de ${i.nombre}"><button onclick="qty(${i.id},${u==='kg'?'0.001':'1'})">+</button></div><div class="hint">${unidadNombre(u)}</div></td><td class="r">${fmt(i.cantidad*i.precio)}</td></tr>`}).join('')}</table>
    <div class="total-panel"><div style="font-size:14px;font-weight:700">TOTAL A FACTURAR</div><div style="font-size:36px;font-weight:800">${fmt(total(c))}</div><div style="font-size:13px">Productos en esta cuenta: ${c.items.length}</div></div>
    <div class="action-row"><button class="p" onclick="cobrar('efectivo')">Efectivo (E)</button><button class="p" onclick="cobrar('nequi')">Nequi (N)</button><button onclick="guardarPendiente()">Dejar pendiente</button><button onclick="anular()">Anular</button></div>`:'<p class="m">Esta cuenta está vacía. Agrega productos o selecciona otra cuenta.</p>'}`:'<p class="m">No hay una cuenta seleccionada. Abre una cuenta pendiente o crea una nueva.</p>'}
@@ -121,6 +121,23 @@ async function abrirCuenta(id){cur=id;await load();cobro()}
 function guardarPendiente(){if(!cur)return;cur=null;cobro()}
 function sug(){const v=nz($('#sc').value.trim());M=v?P.filter(p=>nz(p.nombre).includes(v)||String(p.codigo_barras||'').includes(v)).sort((a,b)=>Number(nz(b.nombre).startsWith(v))-Number(nz(a.nombre).startsWith(v))).slice(0,8):[];sel=0;pintar()}
 function pintar(){const g=$('#sg');if(!g)return;g.innerHTML=M.map((p,i)=>{const u=p.unidad_medida||'unidad';return `<button class="${i===sel?'on':''}" onclick="add(${p.id})" ${Number(p.stock)<=0?'disabled':''}>${p.nombre} · ${fmt(p.precio)} por ${unidadNombre(u)} · Stock: ${formatoCantidad(p.stock,u)} ${unidadNombre(u)}${Number(p.stock)<=0?' · AGOTADO':''}</button>`}).join('');}
+
+// NUEVA FUNCION PARA ENTER
+function buscarEnter(e) {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (M.length > 0) {
+      add(M[sel].id);
+    } else {
+      const val = $('#sc').value.trim();
+      if (val) {
+        const exacto = P.find(p => String(p.codigo_barras) === val || nz(p.nombre) === nz(val));
+        if (exacto) add(exacto.id);
+      }
+    }
+  }
+}
+
 async function nueva(){try{const r=await api('/cuentas','POST',{});cur=r.id;await load();cobro()}catch(e){alert(e.message)}}
 async function add(pid){try{if(!cur){const r=await api('/cuentas','POST',{});cur=r.id}await api(`/cuentas/${cur}/agregar`,'POST',{producto_id:pid,cantidad:1});await load();cobro()}catch(e){alert(e.message)}}
 async function qty(id,d){try{await api(`/items/${id}`,'POST',{delta:d});await load();cobro()}catch(e){alert(e.message)}}
