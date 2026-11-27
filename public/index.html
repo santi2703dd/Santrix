@@ -24,6 +24,15 @@ table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:11px 10p
 .login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 10%,#1c5534 0,transparent 42%),#101413}.login-card{width:min(100%,470px);padding:38px;background:linear-gradient(155deg,#222b27,#171d1a);border:1px solid #3c5145;border-radius:24px;box-shadow:0 28px 80px #0008}.brand-mark{width:58px;height:58px;display:grid;place-items:center;border-radius:18px;background:linear-gradient(135deg,#22c55e,#08743a);font-size:28px;font-weight:900;box-shadow:0 10px 24px #16a34a44}.login-card h1{font-size:30px;letter-spacing:-.04em;margin:18px 0 4px}.login-card .sub{color:var(--muted);margin:0 0 26px}.login-card label{display:block;color:#c6d0ca;font-size:13px;font-weight:700;margin:16px 0 7px}.login-card input{width:100%;min-height:52px;font-size:16px}.login-card button{width:100%;min-height:52px;margin-top:20px;font-size:16px}.login-foot{text-align:center;color:#87938c;font-size:12px;margin-top:20px}
 .total-panel{background:linear-gradient(135deg,#14532d,#166534);color:#fff;padding:20px 22px;border-radius:14px;margin:18px 0;border:1px solid #3b9b5d}.action-row{display:flex;gap:9px;flex-wrap:wrap}.action-row button{min-height:46px}.account-list{display:grid;gap:8px}.account-list button{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px;padding:12px}.hint{font-size:13px;color:var(--muted)}
 .shortcut-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:12px}.shortcut-item{display:flex;align-items:center;gap:10px;padding:11px;background:#171d1a;border:1px solid var(--line);border-radius:11px}.keycap{min-width:42px;text-align:center;padding:5px 8px;background:#303a34;border:1px solid #526157;border-bottom-width:3px;border-radius:7px;font-weight:800;color:#e9f5ed}.empty{padding:18px;border:1px dashed #46534b;border-radius:12px;color:var(--muted);text-align:center}.qty-input{width:100px;min-width:85px;text-align:center;padding:8px}.qty-controls{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.qty-controls button{padding:7px 10px}.add-controls{display:flex;align-items:center;gap:9px;margin-top:12px;flex-wrap:wrap}.add-controls input{width:135px}.add-controls select{min-width:120px}.unit-tag{display:inline-block;margin-left:5px;padding:2px 7px;border-radius:6px;background:#293a30;color:#b8efc9;font-size:11px;font-weight:700}.form-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.form-row input{flex:1;min-width:150px}.form-row select{min-width:150px;min-height:42px}
+
+/* ESTILOS DE LAS NOTIFICACIONES */
+#toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; }
+.toast { background: #22272b; border-left: 4px solid #ef4444; padding: 15px 20px; border-radius: 8px; color: #f4f6f5; box-shadow: 0 10px 30px rgba(0,0,0,0.5); animation: slideIn 0.3s ease-out; font-size: 14px; min-width: 250px; font-weight: 500;}
+.toast.warn { border-left-color: #f59e0b; }
+.toast.error { border-left-color: #ef4444; }
+@keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+
 @media(max-width:850px){.g,.g3{grid-template-columns:1fr}.card{padding:16px}main{padding:16px 12px 32px}nav{padding:10px 12px}nav span{margin-left:0!important;width:100%;justify-content:flex-end}}
 @media(max-width:520px){nav button{flex:1;padding:9px 8px;font-size:13px}table{font-size:13px}td,th{padding:8px 5px}.login-card{padding:26px 22px}.login-card h1{font-size:26px}.action-row button{flex:1}.qty-input{width:85px}}
 </style>
@@ -51,13 +60,46 @@ const api=async(u,m='GET',b)=>{
 let P=[],C=[],cur=null,caja=null,tab='facturar',M=[],sel=0;
 const total=c=>(c?.items||[]).reduce((s,i)=>s+Number(i.cantidad)*Number(i.precio),0);
 
+// NOTIFICACIONES DE STOCK
+let stockNotificado = {};
+function notificar(msg, tipo = 'warn') {
+  let cont = document.getElementById('toast-container');
+  if (!cont) {
+    cont = document.createElement('div');
+    cont.id = 'toast-container';
+    document.body.appendChild(cont);
+  }
+  const el = document.createElement('div');
+  el.className = 'toast ' + tipo;
+  el.innerHTML = msg;
+  cont.appendChild(el);
+  setTimeout(() => {
+    el.style.animation = 'fadeOut 0.3s ease-in forwards';
+    setTimeout(() => el.remove(), 300);
+  }, 5000);
+}
+
+function revisarStock() {
+  P.forEach(p => {
+    const st = Number(p.stock);
+    if (st <= 5 && !stockNotificado[p.id]) {
+      stockNotificado[p.id] = true;
+      if (st <= 0) {
+        notificar(`🚫 <b>Agotado:</b> ${p.nombre}`, 'error');
+      } else {
+        notificar(`⚠️ <b>Stock bajo:</b> ${p.nombre} (Quedan ${st})`, 'warn');
+      }
+    }
+  });
+}
+
 async function salir(){try{await api('/logout','POST')}catch(e){}cur=null;login()}
 function login(){
  $('#app').innerHTML=`<div class="login-wrap"><section class="login-card"><div class="brand-mark">S</div><h1>Santrix POS</h1><p class="sub">Panel de ventas y administración</p><label for="u">USUARIO</label><input id="u" value="ADMIN" readonly><label for="k">CONTRASEÑA</label><input id="k" type="password" placeholder="Ingresa tu clave de administrador" autocomplete="current-password" onkeydown="if(event.key==='Enter')entrar()"><button class="p" onclick="entrar()">Ingresar al sistema →</button><div class="login-foot">Acceso exclusivo para el administrador</div></section></div>`;
  $('#k').focus();
 }
 async function entrar(){try{await api('/login','POST',{usuario:$('#u').value,clave:$('#k').value});await init()}catch(e){if($('#k'))$('#k').value='';if(e.message!=='Sesión no autorizada')alert(e.message)}}
-async function load(){[P,C,caja]=await Promise.all([api('/productos'),api('/cuentas'),api('/caja')]);if(!C.find(x=>x.id==cur))cur=C[0]?.id||null}
+async function load(){[P,C,caja]=await Promise.all([api('/productos'),api('/cuentas'),api('/caja')]);if(!C.find(x=>x.id==cur))cur=C[0]?.id||null;revisarStock();}
 async function init(){await api('/yo');await load();if(caja&&C.length===0){const r=await api('/cuentas','POST',{});cur=r.id;await load()}show(tab)}
 function show(t){tab=t;$('#app').innerHTML=`<nav>${[['facturar','Facturar'],['prod','Productos'],['caja','Caja'],['stats','Estadísticas']].map(([k,l])=>`<button class="${k===t?'on':''}" onclick="show('${k}')">${l}</button>`).join('')}<span class="m" style="margin-left:auto;align-self:center">Administrador <button onclick="salir()">Salir</button></span></nav><main id="v"></main>`;({facturar:cobro,prod,caja:cajaV,stats})[t]()}
 
@@ -69,8 +111,7 @@ function cobro(){
  const c=C.find(x=>x.id==cur);
  $('#v').innerHTML=`<div class="g"><div class="card">
   <input id="sc" autocomplete="off" oninput="sug()" placeholder="Escanee o escriba nombre / código" style="width:100%;font-size:18px"><div id="sg"></div>
-  <div class="add-controls"><label for="cantidadAgregar" class="hint">Cantidad a agregar:</label><input id="cantidadAgregar" type="number" min="1" max="999999999" step="1" value="1"><span id="unidadAgregar" class="unit-tag">Selecciona un producto</span></div>
-  <p class="hint">La cantidad se interpreta según la unidad configurada en cada producto: unidades, kg o gramos. Para productos en kg puedes ingresar hasta tres decimales.</p>
+  <div class="add-controls" style="margin-top:10px"><input id="cantidadAgregar" type="number" min="1" max="999999999" step="1" value="1" style="width:100px" title="Cantidad a agregar"></div>
   ${c?`${c.items.length?`<table><tr><th>Producto</th><th>Cantidad</th><th class="r">Total</th></tr>${c.items.map(i=>{const u=i.unidad_medida||'unidad';return `<tr><td>${i.nombre}<div class="hint">${fmt(i.precio)} por ${unidadNombre(u)}</div></td><td><div class="qty-controls"><button onclick="qty(${i.id},-${u==='kg'?'0.001':'1'})">−</button><input class="qty-input" type="number" min="0" step="${pasoUnidad(u)}" value="${formatoCantidad(i.cantidad,u)}" onchange="setQty(${i.id},this.value)" aria-label="Cantidad de ${i.nombre}"><button onclick="qty(${i.id},${u==='kg'?'0.001':'1'})">+</button></div><div class="hint">${unidadNombre(u)}</div></td><td class="r">${fmt(i.cantidad*i.precio)}</td></tr>`}).join('')}</table>
    <div class="total-panel"><div style="font-size:14px;font-weight:700">TOTAL A FACTURAR</div><div style="font-size:36px;font-weight:800">${fmt(total(c))}</div><div style="font-size:13px">Productos en esta cuenta: ${c.items.length}</div></div>
    <div class="action-row"><button class="p" onclick="cobrar('efectivo')">Efectivo (E)</button><button class="p" onclick="cobrar('nequi')">Nequi (N)</button><button onclick="guardarPendiente()">Dejar pendiente</button><button onclick="anular()">Anular</button></div>`:'<p class="m">Esta cuenta está vacía. Agrega productos o selecciona otra cuenta.</p>'}`:'<p class="m">No hay una cuenta seleccionada. Abre una cuenta pendiente o crea una nueva.</p>'}
@@ -80,7 +121,7 @@ function cobro(){
 async function abrirCuenta(id){cur=id;await load();cobro()}
 function guardarPendiente(){if(!cur)return;cur=null;cobro()}
 function sug(){const v=nz($('#sc').value.trim());M=v?P.filter(p=>nz(p.nombre).includes(v)||String(p.codigo_barras||'').includes(v)).sort((a,b)=>Number(nz(b.nombre).startsWith(v))-Number(nz(a.nombre).startsWith(v))).slice(0,8):[];sel=0;pintar()}
-function pintar(){const g=$('#sg');if(!g)return;g.innerHTML=M.map((p,i)=>{const u=p.unidad_medida||'unidad';return `<button class="${i===sel?'on':''}" onclick="add(${p.id})" ${Number(p.stock)<=0?'disabled':''}>${p.nombre} · ${fmt(p.precio)} por ${unidadNombre(u)} · Stock: ${formatoCantidad(p.stock,u)} ${unidadNombre(u)}${Number(p.stock)<=0?' · AGOTADO':''}</button>`}).join('');const unidad=$('#unidadAgregar');if(unidad&&M[sel]){const u=M[sel].unidad_medida||'unidad';unidad.textContent=`Cantidad en ${unidadNombre(u)}`;const input=$('#cantidadAgregar');input.step=pasoUnidad(u);input.min=u==='kg'?'0.001':'1';input.value=u==='kg'?'1.000':'1'}else if(unidad){unidad.textContent='Selecciona un producto'}}
+function pintar(){const g=$('#sg');if(!g)return;g.innerHTML=M.map((p,i)=>{const u=p.unidad_medida||'unidad';return `<button class="${i===sel?'on':''}" onclick="add(${p.id})" ${Number(p.stock)<=0?'disabled':''}>${p.nombre} · ${fmt(p.precio)} por ${unidadNombre(u)} · Stock: ${formatoCantidad(p.stock,u)} ${unidadNombre(u)}${Number(p.stock)<=0?' · AGOTADO':''}</button>`}).join('');const input=$('#cantidadAgregar');if(input&&M[sel]){const u=M[sel].unidad_medida||'unidad';input.step=pasoUnidad(u);input.min=u==='kg'?'0.001':'1';input.value=u==='kg'?'1.000':'1'}}
 async function nueva(){try{const r=await api('/cuentas','POST',{});cur=r.id;await load();cobro()}catch(e){alert(e.message)}}
 async function add(pid){try{const p=P.find(x=>x.id==pid);const u=p?.unidad_medida||'unidad';const cantidad=Number($('#cantidadAgregar')?.value||1);if(!Number.isFinite(cantidad)||cantidad<=0)return alert('Ingresa una cantidad válida.');if((u==='unidad'||u==='g')&&!Number.isInteger(cantidad))return alert(u==='unidad'?'La cantidad debe ser un número entero.':'Los gramos deben ingresarse como número entero.');if(!cur){const r=await api('/cuentas','POST',{});cur=r.id}await api(`/cuentas/${cur}/agregar`,'POST',{producto_id:pid,cantidad});await load();cobro()}catch(e){alert(e.message)}}
 async function qty(id,d){try{await api(`/items/${id}`,'POST',{delta:d});await load();cobro()}catch(e){alert(e.message)}}
