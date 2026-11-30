@@ -50,13 +50,11 @@ table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:11px 10p
 @media(max-width:850px){.g,.g3{grid-template-columns:1fr}.card{padding:16px}main{padding:16px 12px 32px}nav{padding:10px 12px}nav span{margin-left:0!important;width:100%;justify-content:flex-end}}
 @media(max-width:520px){nav button{flex:1;padding:9px 8px;font-size:13px}table{font-size:13px}td,th{padding:8px 5px}.login-card{padding:26px 22px}.login-card h1{font-size:26px}.action-row button{flex:1}.qty-input{width:85px}}
 </style>
-<!-- LIBRERÍA PARA LEER CÓDIGOS DE BARRAS CON LA CÁMARA -->
 <script src="https://unpkg.com/html5-qrcode"></script>
 </head>
 <body>
 <div id="app"></div>
 
-<!-- MODAL DE LA CÁMARA (OCULTO POR DEFECTO) -->
 <div id="camera-modal">
   <div style="width:100%;max-width:500px;">
     <div class="camera-header">
@@ -86,7 +84,7 @@ const api=async(u,m='GET',b)=>{
    return d;
  } catch (error) {
    if (error.message === 'Failed to fetch' || error.name === 'TypeError') {
-     throw new Error('Fallo de conexión. Revisa tu internet o espera unos segundos (el servidor puede estar despertando).');
+     throw new Error('Fallo de conexión. Revisa tu internet o espera unos segundos.');
    }
    throw error;
  }
@@ -95,7 +93,7 @@ const api=async(u,m='GET',b)=>{
 let P=[],C=[],cur=null,caja=null,tab='facturar',M=[],sel=0,sugTimer=null,ignoreNextEnter=false;
 const total=c=>(c?.items||[]).reduce((s,i)=>s+Number(i.cantidad)*Number(i.precio),0);
 
-// SONIDOS DEL SISTEMA
+// SONIDOS
 function playBeep() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -130,9 +128,7 @@ function playSound() {
 let html5QrCode = null;
 function abrirCamara() {
   document.getElementById('camera-modal').style.display = 'grid';
-  if (!html5QrCode) {
-    html5QrCode = new Html5Qrcode("reader");
-  }
+  if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
   
   html5QrCode.start(
     { facingMode: "environment" },
@@ -152,9 +148,7 @@ function abrirCamara() {
 function cerrarCamara() {
   document.getElementById('camera-modal').style.display = 'none';
   if (html5QrCode && html5QrCode.isScanning) {
-    html5QrCode.stop().then(() => {
-      html5QrCode.clear();
-    }).catch(err => console.log(err));
+    html5QrCode.stop().then(() => html5QrCode.clear()).catch(err => console.log(err));
   }
 }
 
@@ -193,15 +187,23 @@ function revisarStock() {
 
 async function salir(){try{await api('/logout','POST')}catch(e){}cur=null;login()}
 function login(){
- $('#app').innerHTML=`<div class="login-wrap"><section class="login-card"><div class="brand-mark">S</div><h1>Santrix POS</h1><p class="sub">Panel de ventas y administración</p><label for="u">USUARIO</label><input id="u" value="ADMIN" readonly><label for="k">CONTRASEÑA</label><input id="k" type="password" placeholder="Ingresa tu clave de administrador" autocomplete="current-password" onkeydown="if(event.key==='Enter')entrar()"><button class="p" onclick="entrar()">Ingresar al sistema →</button><div class="login-foot">Acceso exclusivo para el administrador</div></section></div>`;
+ $('#app').innerHTML=`<div class="login-wrap"><section class="login-card"><div class="brand-mark">S</div><h1>Santrix POS</h1><p class="sub">Panel de ventas y administración</p><label for="u">USUARIO</label><input id="u" value="ADMIN" readonly><label for="k">CONTRASEÑA</label><input id="k" type="password" placeholder="Ingresa tu clave" autocomplete="current-password" onkeydown="if(event.key==='Enter')entrar()"><button class="p" onclick="entrar()">Ingresar al sistema →</button><div class="login-foot">Acceso exclusivo para el administrador</div></section></div>`;
  $('#k').focus();
 }
 async function entrar(){try{await api('/login','POST',{usuario:$('#u').value,clave:$('#k').value});await init()}catch(e){if($('#k'))$('#k').value='';if(e.message!=='Sesión no autorizada')alert(e.message)}}
 
+// CORRECCIÓN MAESTRA: Si no hay cuenta, crea una nueva. NUNCA abre una pendiente sola.
 async function load(){
  [P,C,caja]=await Promise.all([api('/productos'),api('/cuentas'),api('/caja')]);
+ 
  if(!cur || !C.find(x=>x.id==cur)) {
-   cur = C.length > 0 ? C[0].id : null;
+   if (tab === 'facturar') {
+       const nueva = await api('/cuentas','POST',{});
+       cur = nueva.id;
+       C.push({ id: cur, nombre: 'Cuenta ' + cur, items: [] });
+   } else {
+       cur = null;
+   }
  }
  revisarStock();
 }
@@ -217,7 +219,6 @@ function cobro(){
  const c=C.find(x=>x.id==cur);
  $('#v').innerHTML=`<div class="g"><div class="card">
   <div style="display:flex;gap:10px">
-    <!-- MAXLENGTH AGREGADO AQUÍ PARA PROTEGER DE LECTORES PEGADOS -->
     <input id="sc" autocomplete="off" oninput="sug()" onkeydown="buscarEnter(event)" maxlength="40" placeholder="Escanee o escriba nombre / código" style="width:100%;font-size:18px">
     <button onclick="abrirCamara()" style="padding:0 20px;font-size:20px" title="Escanear con Cámara">📷</button>
   </div>
@@ -249,29 +250,19 @@ async function abrirCuenta(id){cur=id;await load();cobro()}
 async function guardarPendiente(){
  if(!cur) return;
  try{
-  const r=await api('/cuentas','POST',{});
-  C.push({ id: r.id, nombre: 'Cuenta ' + r.id, items: [] });
-  cur=r.id;
+  cur = null;
   await load();
   cobro();
  }catch(e){alert(e.message)}
 }
 
-// --- LÓGICA SUG CON PROTECCIÓN TOTAL ---
 function sug(){
   const val = $('#sc').value.trim();
   if(!val) { M=[]; pintar(); return; }
-
-  // Si el texto es demasiado largo (más de 40 caracteres), lo borramos por seguridad
-  if (val.length >= 40) {
-    $('#sc').value = '';
-    M=[]; pintar();
-    return;
-  }
+  if (val.length >= 40) { $('#sc').value = ''; M=[]; pintar(); return; }
 
   clearTimeout(sugTimer);
   sugTimer = setTimeout(() => {
-    // 1. BUSCAR SI HAY UN CÓDIGO EXACTO
     const exactoBar = P.find(p => String(p.codigo_barras) === val);
     if (exactoBar) {
        ignoreNextEnter = true;
@@ -282,8 +273,6 @@ function sug(){
        setTimeout(() => { ignoreNextEnter = false; }, 200);
        return;
     }
-
-    // 2. SI EL LECTOR SE VOLVIÓ LOCO Y ESCRIBIÓ EL CÓDIGO VARIAS VECES JUNTAS
     const matchLargo = P.find(p => p.codigo_barras && val.includes(String(p.codigo_barras)));
     if (matchLargo && val.length > String(matchLargo.codigo_barras).length) {
        ignoreNextEnter = true;
@@ -294,8 +283,6 @@ function sug(){
        setTimeout(() => { ignoreNextEnter = false; }, 200);
        return;
     }
-
-    // 3. SUGERENCIAS NORMALES
     const v=nz(val);
     M=v?P.filter(p=>nz(p.nombre).includes(v)||String(p.codigo_barras||'').includes(v)).sort((a,b)=>Number(nz(b.nombre).startsWith(v))-Number(nz(a.nombre).startsWith(v))).slice(0,8):[];
     sel=0;
@@ -309,18 +296,13 @@ function buscarEnter(e) {
   if (e.key === 'Enter') {
     e.preventDefault();
     if (ignoreNextEnter) return;
-
     const val = $('#sc').value.trim();
     if (M.length > 0) {
       add(M[sel].id);
     } else if (val) {
       const exacto = P.find(p => String(p.codigo_barras) === val || nz(p.nombre) === nz(val));
-      if (exacto) {
-        add(exacto.id);
-      } else {
-        // Si el código no existe, limpiamos la barra
-        $('#sc').value = '';
-      }
+      if (exacto) add(exacto.id);
+      else { $('#sc').value = ''; }
     } else {
       e.target.blur();
     }
@@ -330,11 +312,7 @@ function buscarEnter(e) {
 async function renombrarCuenta(id, nombreActual) {
  const nuevo = prompt('Editar nombre de la cuenta:', nombreActual);
  if (nuevo !== null && nuevo.trim() !== '' && nuevo.trim() !== nombreActual) {
-  try {
-   await api(`/cuentas/${id}/nombre`, 'POST', { nombre: nuevo.trim() });
-   await load();
-   cobro();
-  } catch(e) { alert(e.message); }
+  try { await api(`/cuentas/${id}/nombre`, 'POST', { nombre: nuevo.trim() }); await load(); cobro(); } catch(e) { alert(e.message); }
  }
 }
 
@@ -342,9 +320,7 @@ async function nueva(){
  try{
   const r=await api('/cuentas','POST',{});
   C.push({ id: r.id, nombre: 'Cuenta ' + r.id, items: [] });
-  cur=r.id;
-  await load();
-  cobro();
+  cur=r.id; await load(); cobro();
  }catch(e){alert(e.message)}
 }
 
@@ -352,145 +328,79 @@ async function add(pid){
  try{
   if(!cur){const r=await api('/cuentas','POST',{});cur=r.id}
   await api(`/cuentas/${cur}/agregar`,'POST',{producto_id:pid,cantidad:1});
-  playBeep();
-  await load();
-  cobro();
+  playBeep(); await load(); cobro();
  }catch(e){alert(e.message)}
 }
 
 async function qty(id,d){try{await api(`/items/${id}`,'POST',{delta:d});await load();cobro()}catch(e){alert(e.message)}}
-async function setQty(id,valor){try{const cantidad=Number(valor);if(!Number.isFinite(cantidad)||cantidad<0){alert('Ingresa una cantidad válida.');return cobro()}await api(`/items/${id}`,'POST',{cantidad});await load();cobro()}catch(e){alert(e.message);await load();cobro()}}
+async function setQty(id,valor){try{const cantidad=Number(valor);if(!Number.isFinite(cantidad)||cantidad<0){alert('Inválido');return cobro()}await api(`/items/${id}`,'POST',{cantidad});await load();cobro()}catch(e){alert(e.message);await load();cobro()}}
 
 async function vaciarCuenta(){
  if(!cur) return;
- if(confirm('¿Vaciar todos los productos de esta cuenta?')){
-  try{await api(`/cuentas/${cur}/items`,'DELETE');await load();cobro()}catch(e){alert(e.message)}
- }
+ if(confirm('¿Vaciar todos los productos?')){ try{await api(`/cuentas/${cur}/items`,'DELETE');await load();cobro()}catch(e){alert(e.message)} }
 }
 
 async function cobrar(metodo){
  const c=C.find(x=>x.id==cur);
- if(!c||!c.items.length){
-  alert('Esta cuenta no tiene productos para facturar.');
-  return;
- }
- const t=total(c);
- let pg=t;
+ if(!c||!c.items.length){ alert('No hay productos.'); return; }
+ const t=total(c); let pg=t;
  if(metodo==='efectivo'){
-  const m=prompt(`TOTAL A PAGAR: ${fmt(t)}\n¿Con cuánto paga? (vacío = pago exacto)`,'');
-  if(m===null)return;
-  pg=m===''?t:Number(m);
-  if(!Number.isFinite(pg)||pg<t){
-   alert('El pago es menor al total o no es válido.');
-   return;
-  }
+  const m=prompt(`TOTAL: ${fmt(t)}\n¿Con cuánto paga?`,'');
+  if(m===null)return; pg=m===''?t:Number(m);
+  if(!Number.isFinite(pg)||pg<t){alert('Pago insuficiente.');return}
  }else if(!confirm(`¿Confirmar pago por Nequi de ${fmt(t)}?`))return;
 
  try{
-  const resultado=await api(`/cuentas/${cur}/cobrar`,'POST',{pagado:pg,metodo});
-  
+  await api(`/cuentas/${cur}/cobrar`,'POST',{pagado:pg,metodo});
   playSound();
-  
-  if(pg>t) alert('Cambio para el cliente: '+fmt(pg-t));
+  if(pg>t) alert('Cambio: '+fmt(pg-t));
   
   cur=null;
-  const r=await api('/cuentas','POST',{});
-  C.push({ id: r.id, nombre: 'Cuenta ' + r.id, items: [] });
-  cur=r.id;
-  
   await load();
   cobro();
- }catch(e){
-  console.error('Error al facturar:',e);
-  alert(e.message||'No se pudo facturar. Comprueba el historial de ventas antes de volver a intentarlo.')
- }
+ }catch(e){ alert(e.message||'Error al facturar.') }
 }
 
-async function anular(){if(!cur)return;if(confirm('¿Anular la cuenta por completo?')){try{await api(`/cuentas/${cur}`,'DELETE');cur=null;await load();cobro()}catch(e){alert(e.message)}}}
+async function anular(){if(!cur)return;if(confirm('¿Anular la cuenta?')){try{await api(`/cuentas/${cur}`,'DELETE');cur=null;await load();cobro()}catch(e){alert(e.message)}}}
 
 // =========================================
-// HISTORIAL Y DEVOLUCIONES (TABLA)
+// HISTORIAL Y DEVOLUCIONES
 // =========================================
 function pedirClave(titulo){
  return new Promise(res=>{
   const w=document.createElement('div');
   w.style.cssText='position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:9998;padding:16px';
-  w.innerHTML=`<div class="card" style="width:min(100%,380px);margin:0"><b>${titulo}</b><p class="m">Ingresa la contraseña de administrador para continuar.</p><input id="pwd" type="password" style="width:100%" autocomplete="off"><div class="action-row" style="margin-top:14px;justify-content:flex-end"><button id="pc">Cancelar</button><button class="p" id="po">Confirmar</button></div></div>`;
+  w.innerHTML=`<div class="card" style="width:min(100%,380px);margin:0"><b>${titulo}</b><p class="m">Ingresa la contraseña para continuar.</p><input id="pwd" type="password" style="width:100%"><div class="action-row" style="margin-top:14px;justify-content:flex-end"><button id="pc">Cancelar</button><button class="p" id="po">Confirmar</button></div></div>`;
   document.body.appendChild(w);
-  const i=w.querySelector('#pwd');i.focus();
-  const fin=v=>{w.remove();res(v)};
-  w.querySelector('#pc').onclick=()=>fin(null);
-  w.querySelector('#po').onclick=()=>fin(i.value);
+  const i=w.querySelector('#pwd');i.focus(); const fin=v=>{w.remove();res(v)};
+  w.querySelector('#pc').onclick=()=>fin(null); w.querySelector('#po').onclick=()=>fin(i.value);
   i.onkeydown=e=>{if(e.key==='Enter')fin(i.value);if(e.key==='Escape')fin(null)};
  });
 }
 
-function toggleDetalle(id){
- const el=document.getElementById('detalle-'+id);
- if(el)el.style.display=el.style.display==='none'?'table-row':'none';
-}
+function toggleDetalle(id){ const el=document.getElementById('detalle-'+id); if(el)el.style.display=el.style.display==='none'?'table-row':'none'; }
 
 async function hist(){
  try{
   const V=await api('/ventas');
-  if(!V.length){
-   $('#v').innerHTML='<div class="card empty">Todavía no hay ventas registradas.</div>';
-   return;
-  }
-  
-  $('#v').innerHTML=`<div class="card">
-   <table style="margin-top:0">
-    <thead>
-     <tr>
-      <th>Venta</th>
-      <th>Fecha y Hora</th>
-      <th>Método</th>
-      <th>Total</th>
-      <th>Estado</th>
-      <th class="r">Acciones</th>
-     </tr>
-    </thead>
-    <tbody>
-     ${V.map(v=>{
-      const dev=v.estado==='devuelta';
-      return `
-       <tr style="${dev?'opacity:0.7;':''}">
-        <td><b>#${v.id}</b></td>
-        <td>${new Date(v.fecha).toLocaleString('es-CO')}</td>
-        <td>${v.metodo_pago}</td>
-        <td style="${dev?'text-decoration:line-through;color:var(--muted)':'font-weight:800'}">${fmt(v.total)}</td>
-        <td>${dev?`<span style="color:var(--red);font-size:12px;font-weight:bold">DEVUELTA</span>`:`<span style="color:var(--green);font-size:12px;font-weight:bold">COMPLETADA</span>`}</td>
-        <td class="r" style="white-space:nowrap">
-         <button onclick="toggleDetalle(${v.id})" style="padding:6px 12px;font-size:13px;margin-right:5px;background:#252c29">Ver Productos</button>
-         ${!dev?`<button onclick="devolver(${v.id})" style="padding:6px 12px;font-size:13px;color:var(--red);border-color:var(--red)">Devolver</button>`:''}
-        </td>
-       </tr>
-       <tr id="detalle-${v.id}" style="display:none;background:#171b1e;">
-        <td colspan="6" style="padding:15px 20px;">
-         <div style="font-size:13px;color:var(--muted);margin-bottom:8px;">Productos de la venta #${v.id}:</div>
-         <table style="margin-top:0;background:#1f2428;border-radius:8px;">
-          <tr><th>Producto</th><th>Cantidad</th><th class="r">Subtotal</th></tr>
-          ${v.items.map(i=>`<tr><td>${i.nombre}</td><td>${Number(i.cantidad)}</td><td class="r">${fmt(i.subtotal)}</td></tr>`).join('')}
-         </table>
-        </td>
-       </tr>
-      `;
-     }).join('')}
-    </tbody>
-   </table>
-  </div>`;
+  if(!V.length){ $('#v').innerHTML='<div class="card empty">No hay ventas.</div>'; return; }
+  $('#v').innerHTML=`<div class="card"><table style="margin-top:0"><thead><tr><th>Venta</th><th>Fecha y Hora</th><th>Método</th><th>Total</th><th>Estado</th><th class="r">Acciones</th></tr></thead><tbody>
+   ${V.map(v=>{ const dev=v.estado==='devuelta'; return `
+    <tr style="${dev?'opacity:0.7;':''}"><td><b>#${v.id}</b></td><td>${new Date(v.fecha).toLocaleString('es-CO')}</td><td>${v.metodo_pago}</td><td style="${dev?'text-decoration:line-through;color:var(--muted)':'font-weight:800'}">${fmt(v.total)}</td><td>${dev?`<span style="color:var(--red);font-size:12px;font-weight:bold">DEVUELTA</span>`:`<span style="color:var(--green);font-size:12px;font-weight:bold">COMPLETADA</span>`}</td><td class="r" style="white-space:nowrap"><button onclick="toggleDetalle(${v.id})" style="padding:6px 12px;font-size:13px;margin-right:5px;background:#252c29">Ver Productos</button>${!dev?`<button onclick="devolver(${v.id})" style="padding:6px 12px;font-size:13px;color:var(--red);border-color:var(--red)">Devolver</button>`:''}</td></tr>
+    <tr id="detalle-${v.id}" style="display:none;background:#171b1e;"><td colspan="6" style="padding:15px 20px;"><table style="margin-top:0;background:#1f2428;border-radius:8px;"><tr><th>Producto</th><th>Cantidad</th><th class="r">Subtotal</th></tr>${v.items.map(i=>`<tr><td>${i.nombre}</td><td>${Number(i.cantidad)}</td><td class="r">${fmt(i.subtotal)}</td></tr>`).join('')}</table></td></tr>
+   `}).join('')}
+  </tbody></table></div>`;
  }catch(e){alert(e.message)}
 }
 
 async function devolver(id){
  const clave=await pedirClave('Devolver venta #'+id);
  if(clave===null)return;
- try{await api(`/ventas/${id}/devolver`,'POST',{clave});await load();hist()}
- catch(e){alert(e.message)}
+ try{await api(`/ventas/${id}/devolver`,'POST',{clave});await load();hist()}catch(e){alert(e.message)}
 }
 
 // =========================================
-// ATAJOS DE TECLADO
+// ATAJOS
 // =========================================
 function normalizar(x){return String(x??'').trim().toLowerCase().replace(/\s+/g,'')}
 function manejarAtajos(e){if(tab!=='facturar'||!caja)return;const target=e.target;const editable=target&&(target.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target.tagName));const busqueda=target&&target.id==='sc';if(busqueda&&(e.key==='ArrowDown'||e.key==='ArrowUp')&&M.length){e.preventDefault();sel=(sel+(e.key==='ArrowDown'?1:M.length-1))%M.length;pintar();return}if(editable)return;if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey){const tecla=e.key.toLowerCase();if(tecla==='e'){e.preventDefault();cobrar('efectivo');return}if(tecla==='n'){e.preventDefault();cobrar('nequi');return}}const tecla=(e.altKey?'alt+':'')+String(e.key).toLowerCase();const producto=P.find(p=>normalizar(p.atajo)===normalizar(tecla));if(producto&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();if($('#sc'))$('#sc').value='';M=[];pintar();add(producto.id);return}}
@@ -500,37 +410,62 @@ document.removeEventListener('keydown',manejarAtajos,true);document.addEventList
 // PRODUCTOS
 // =========================================
 function prod(){
- $('#v').innerHTML=`<div class="card"><b>Producto</b><input type="hidden" id="pid">
-  <p class="form-row"><input id="pn" placeholder="Nombre"><input id="pc" placeholder="Código de barras"><input id="pa" placeholder="Atajo: presione una tecla" onkeydown="cap(event)" style="max-width:260px"></p>
-  <p class="form-row"><input id="pp" type="number" min="0" step="0.01" placeholder="Precio (COP)"><input id="pk" type="number" min="0" step="0.01" placeholder="Costo (COP)"><select id="pu" onchange="cambiarUnidadFormulario()"><option value="unidad">Venta por unidad</option><option value="kg">Venta por kilogramo (kg)</option><option value="g">Venta por gramo (g)</option></select></p>
-  <p class="form-row"><input id="ps" type="number" min="0" step="1" placeholder="Stock"><input id="pm" type="number" min="0" step="1" placeholder="Stock mínimo"></p>
-  <button class="p" onclick="guardar()">Guardar</button> <button onclick="prod()">Limpiar</button>
-  <p class="hint" id="ayudaUnidad">Para productos por unidad, el precio y el inventario se registran por unidad.</p>
+ $('#v').innerHTML=`
+ <!-- TARJETA DE ENTRADA DE MERCANCÍA -->
+ <div class="card" style="border-left:4px solid var(--green)">
+  <b>📦 Entrada de Mercancía (Sumar Stock)</b>
+  <p class="m">Escanea el producto, escribe cuántas unidades llegaron y presiona "Sumar".</p>
+  <div class="form-row" style="margin-top:15px">
+    <input id="scanStock" placeholder="Escanee código de barras aquí..." onkeydown="if(event.key==='Enter'){event.preventDefault(); agregarStock();}" style="flex:2">
+    <input id="qtyStock" type="number" min="1" value="1" placeholder="Cantidad" style="flex:1;max-width:120px">
+    <button class="p" onclick="agregarStock()">Sumar al Inventario</button>
+  </div>
+  <p class="hint" id="msgStock" style="color:var(--green);font-weight:bold"></p>
  </div>
- <div class="card"><b>Inventario de productos</b><table><tr><th>Producto</th><th>Unidad</th><th>Código</th><th>Atajo</th><th>Precio</th><th>Stock</th><th></th></tr>${P.map(p=>{const u=p.unidad_medida||'unidad';return `<tr><td>${p.nombre}</td><td>${unidadNombre(u)}</td><td>${p.codigo_barras||''}</td><td>${p.atajo?`<span class="keycap">${p.atajo}</span>`:'—'}</td><td>${fmt(p.precio)} / ${unidadNombre(u)}</td><td style="color:${Number(p.stock)<=Number(p.stock_minimo)?'#f87171':'inherit'}">${formatoCantidad(p.stock,u)} ${unidadNombre(u)}</td><td><button onclick="edit(${p.id})">Editar</button> <button onclick="del(${p.id})">✕</button></td></tr>`}).join('')}</table></div>
- <div class="card"><b>Atajos de teclado</b><p class="hint">Los accesos rápidos configurados en tus productos.</p><div class="shortcut-grid">${P.filter(p=>p.atajo).map(p=>`<div class="shortcut-item"><span class="keycap">${p.atajo}</span><span>${p.nombre}</span></div>`).join('')||'<div class="empty">Todavía no hay atajos configurados.</div>'}</div><p class="hint">Puedes asignar números (0–9), F1–F9, F11 o Alt + letra. F10 y F12 están reservadas para facturar.</p></div>`;
+
+ <div class="card"><b>Crear / Editar Producto</b><input type="hidden" id="pid">
+  <p class="form-row"><input id="pn" placeholder="Nombre"><input id="pc" placeholder="Código de barras"><input id="pa" placeholder="Atajo (Tecla)" onkeydown="cap(event)" style="max-width:200px"></p>
+  <p class="form-row"><input id="pp" type="number" min="0" step="0.01" placeholder="Precio"><input id="pk" type="number" min="0" step="0.01" placeholder="Costo"><select id="pu" onchange="cambiarUnidadFormulario()"><option value="unidad">Unidad</option><option value="kg">Kilogramo (kg)</option><option value="g">Gramo (g)</option></select></p>
+  <p class="form-row"><input id="ps" type="number" min="0" step="1" placeholder="Stock Inicial"><input id="pm" type="number" min="0" step="1" placeholder="Stock Mínimo"></p>
+  <button class="p" onclick="guardar()">Guardar Producto</button> <button onclick="prod()">Limpiar</button>
+  <p class="hint" id="ayudaUnidad"></p>
+ </div>
+ <div class="card"><b>Inventario Actual</b><table><tr><th>Producto</th><th>Precio</th><th>Stock</th><th></th></tr>${P.map(p=>{const u=p.unidad_medida||'unidad';return `<tr><td>${p.nombre}</td><td>${fmt(p.precio)} / ${unidadNombre(u)}</td><td style="color:${Number(p.stock)<=Number(p.stock_minimo)?'#f87171':'inherit'}">${formatoCantidad(p.stock,u)} ${unidadNombre(u)}</td><td><button onclick="edit(${p.id})">Editar</button> <button onclick="del(${p.id})">✕</button></td></tr>`}).join('')}</table></div>`;
 }
-function cambiarUnidadFormulario(){const u=$('#pu').value;const step=u==='kg'?'0.001':'1';$('#ps').step=step;$('#pm').step=step;$('#ps').placeholder=u==='kg'?'Stock en kg (ej. 25.500)':u==='g'?'Stock en gramos (ej. 25000)':'Stock en unidades';$('#pm').placeholder=u==='kg'?'Mínimo en kg':'Stock mínimo';$('#ayudaUnidad').textContent=u==='kg'?'El precio se cobra por kilogramo. Ejemplo: $8.000/kg. El stock se registra en kg y admite tres decimales.':u==='g'?'El precio se cobra por gramo. Ejemplo: $8/g. El stock se registra en gramos enteros.':'El precio y el inventario se registran por unidad. Las cantidades deben ser enteras.'}
-function cap(e){e.preventDefault();if(['Alt','Control','Shift','Tab','Meta'].includes(e.key))return;if(e.key==='Backspace'||e.key==='Delete'){e.target.value='';return}if(e.key==='F10'||e.key==='F12'){alert('F10 y F12 están reservadas para facturar');return}if(e.key.length===1&&!e.altKey&&!/\d/.test(e.key)){alert('Use un número (0-9), una tecla F o Alt+letra');return}e.target.value=(e.altKey?'Alt+':'')+(e.key.length===1?e.key.toLowerCase():e.key)}
-async function guardar(){const g=i=>$('#'+i).value;if(!g('pn').trim())return alert('Falta el nombre');const precio=Number(g('pp')||0),costo=Number(g('pk')||0),stock=Number(g('ps')||0),minimo=Number(g('pm')||0),unidad_medida=g('pu');if([precio,costo].some(x=>!Number.isFinite(x)||x<0))return alert('Revisa el precio y el costo.');if([stock,minimo].some(x=>!Number.isFinite(x)||x<0||Math.abs(x*1000-Math.round(x*1000))>=0.000001))return alert('El stock y el stock mínimo no son válidos.');if((unidad_medida==='unidad'||unidad_medida==='g')&&(!Number.isInteger(stock)||!Number.isInteger(minimo)))return alert(unidad_medida==='unidad'?'El stock por unidad debe ser entero.':'El stock en gramos debe ser entero.');try{await api('/productos','POST',{id:g('pid')||null,nombre:g('pn').trim(),codigo_barras:g('pc').trim(),atajo:g('pa').trim(),precio,costo,stock,stock_minimo:minimo,unidad_medida});await load();prod()}catch(e){alert(e.message)}}
+
+async function agregarStock() {
+ const code = $('#scanStock').value.trim();
+ const qty = Number($('#qtyStock').value);
+ if (!code || !qty) return alert('Escanea un código y pon la cantidad.');
+
+ try {
+  const res = await api('/productos/entrada', 'POST', { codigo_barras: code, cantidad: qty });
+  $('#msgStock').innerHTML = `✅ Agregados ${qty} a "${res.nombre}"`;
+  $('#scanStock').value = '';
+  $('#qtyStock').value = '1';
+  $('#scanStock').focus();
+  
+  await load(); // Recarga los datos de fondo
+  prod(); // Vuelve a dibujar la pantalla para ver el stock actualizado
+  $('#scanStock').focus(); // Le devuelve el foco al escáner
+ } catch(e) { alert(e.message); }
+}
+
+function cambiarUnidadFormulario(){const u=$('#pu').value;const step=u==='kg'?'0.001':'1';$('#ps').step=step;$('#pm').step=step;$('#ayudaUnidad').textContent=u==='kg'?'El stock se registra en kg (ej. 25.500).':'Stock en unidades enteras.'}
+function cap(e){e.preventDefault();if(['Alt','Control','Shift','Tab','Meta'].includes(e.key))return;if(e.key==='Backspace'||e.key==='Delete'){e.target.value='';return}if(e.key==='F10'||e.key==='F12'){alert('Reservada');return}if(e.key.length===1&&!e.altKey&&!/\d/.test(e.key)){alert('Use número, F1-F9 o Alt+letra');return}e.target.value=(e.altKey?'Alt+':'')+(e.key.length===1?e.key.toLowerCase():e.key)}
+async function guardar(){const g=i=>$('#'+i).value;if(!g('pn').trim())return alert('Falta el nombre');const precio=Number(g('pp')||0),costo=Number(g('pk')||0),stock=Number(g('ps')||0),minimo=Number(g('pm')||0),unidad_medida=g('pu');if([precio,costo].some(x=>!Number.isFinite(x)||x<0))return alert('Precio/costo inválido.');try{await api('/productos','POST',{id:g('pid')||null,nombre:g('pn').trim(),codigo_barras:g('pc').trim(),atajo:g('pa').trim(),precio,costo,stock,stock_minimo:minimo,unidad_medida});await load();prod()}catch(e){alert(e.message)}}
 function edit(id){const p=P.find(x=>x.id==id);const s=(i,v)=>$('#'+i).value=v??'';s('pid',p.id);s('pn',p.nombre);s('pc',p.codigo_barras);s('pa',p.atajo);s('pp',p.precio);s('pk',p.costo);s('pu',p.unidad_medida||'unidad');s('ps',p.stock);s('pm',p.stock_minimo);cambiarUnidadFormulario();scrollTo(0,0)}
-async function del(id){if(!confirm('¿Desactivar este producto?'))return;try{await api('/productos/'+id,'DELETE');await load();prod()}catch(e){alert(e.message)}}
+async function del(id){if(!confirm('¿Desactivar?'))return;try{await api('/productos/'+id,'DELETE');await load();prod()}catch(e){alert(e.message)}}
 
 // =========================================
-// CAJA
+// CAJA Y ESTADÍSTICAS
 // =========================================
-function cajaV(){$('#v').innerHTML=caja?`<div class="card"><b>Caja abierta</b><p class="m">Desde ${new Date(caja.abierta_en).toLocaleString('es-CO')} · Inicial ${fmt(caja.monto_inicial)}</p><p>Ventas en efectivo: <b>${fmt(caja.ventas)}</b></p><p>Ventas en Nequi: <b>${fmt(caja.nequi)}</b></p><p>Esperado en efectivo: <b>${fmt(Number(caja.monto_inicial)+Number(caja.ventas))}</b></p><button class="p" onclick="cerrar()">Cerrar caja</button></div>`:`<div class="card"><b>Caja cerrada</b><p><input id="mi" type="number" min="0" placeholder="Monto inicial (COP)"><button class="p" onclick="abrir()">Abrir caja</button></p></div>`}
-async function abrir(){const monto=Number($('#mi').value||0);if(!Number.isFinite(monto)||monto<0)return alert('Monto inicial inválido.');try{await api('/caja/abrir','POST',{monto});await load();if(caja&&C.length===0){const r=await api('/cuentas','POST',{});cur=r.id;await load()}cajaV()}catch(e){alert(e.message)}}
-async function cerrar(){const v=prompt('¿Cuánto efectivo hay contado en la caja?');if(v===null||v.trim()==='')return;const contado=Number(v);if(!Number.isFinite(contado)||contado<0){alert('El valor contado no es válido.');return}try{const r=await api('/caja/cerrar','POST',{contado});alert(`Esperado: ${fmt(r.esperado)}\nContado: ${fmt(contado)}\nDiferencia: ${fmt(r.diferencia)}`);await load();cajaV()}catch(e){alert(e.message)}}
+function cajaV(){$('#v').innerHTML=caja?`<div class="card"><b>Caja abierta</b><p class="m">Inicial ${fmt(caja.monto_inicial)}</p><p>Efectivo: <b>${fmt(caja.ventas)}</b></p><p>Nequi: <b>${fmt(caja.nequi)}</b></p><button class="p" onclick="cerrar()">Cerrar caja</button></div>`:`<div class="card"><b>Caja cerrada</b><p><input id="mi" type="number" placeholder="Monto inicial"><button class="p" onclick="abrir()">Abrir caja</button></p></div>`}
+async function abrir(){const monto=Number($('#mi').value||0);try{await api('/caja/abrir','POST',{monto});await load();if(caja&&C.length===0){const r=await api('/cuentas','POST',{});cur=r.id;await load()}cajaV()}catch(e){alert(e.message)}}
+async function cerrar(){const v=prompt('¿Cuánto efectivo hay?');if(v===null)return;const contado=Number(v);try{const r=await api('/caja/cerrar','POST',{contado});alert(`Esperado: ${fmt(r.esperado)}\nContado: ${fmt(contado)}\nDiferencia: ${fmt(r.diferencia)}`);await load();cajaV()}catch(e){alert(e.message)}}
 
-// =========================================
-// ESTADÍSTICAS
-// =========================================
-async function stats(){try{const s=await api('/stats');const t=(rows,title)=>`<div class="card"><b>${title}</b><table>${rows.map(x=>`<tr><td>${x.k}</td><td>${x.num_ventas}</td><td class="r">${fmt(x.total)}</td></tr>`).join('')||'<tr><td class="m">Sin ventas</td></tr>'}</table></div>`;$('#v').innerHTML=`<div class="g3">${t(s.d,'Ventas por día')}${t(s.m,'Ventas por mes')}${t(s.a,'Ventas por año')}</div><div class="g3">${t(s.c,'Ventas del administrador')}${t(s.p,'Ventas por método de pago')}</div><div class="card"><b>Productos más vendidos</b><table><tr><th>Producto</th><th>Unidades / peso</th><th>Total vendido</th></tr>${s.top.map(x=>`<tr><td>${x.nombre}</td><td>${cantidadFmt(x.cantidad)}</td><td>${fmt(x.total)}</td></tr>`).join('')||'<tr><td colspan="3" class="m">Todavía no hay ventas.</td></tr>'}</table></div>`}catch(e){alert(e.message)}}
+async function stats(){try{const s=await api('/stats');const t=(rows,title)=>`<div class="card"><b>${title}</b><table>${rows.map(x=>`<tr><td>${x.k}</td><td>${x.num_ventas}</td><td class="r">${fmt(x.total)}</td></tr>`).join('')||'<tr><td class="m">Sin ventas</td></tr>'}</table></div>`;$('#v').innerHTML=`<div class="g3">${t(s.d,'Ventas por día')}${t(s.m,'Ventas por mes')}${t(s.a,'Ventas por año')}</div><div class="g3">${t(s.c,'Ventas del administrador')}${t(s.p,'Ventas por método de pago')}</div><div class="card"><b>Más vendidos</b><table><tr><th>Producto</th><th>Cant.</th><th>Total</th></tr>${s.top.map(x=>`<tr><td>${x.nombre}</td><td>${cantidadFmt(x.cantidad)}</td><td>${fmt(x.total)}</td></tr>`).join('')}</table></div>`}catch(e){alert(e.message)}}
 
-// =========================================
-// INICIAR
-// =========================================
 init().catch(()=>login());
 </script>
 </body>
