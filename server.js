@@ -229,6 +229,26 @@ app.post('/api/productos', h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
+// NUEVA RUTA: SUMAR STOCK RÁPIDO
+app.post('/api/productos/entrada', h(async (req, res) => {
+  const codigo = String(req.body.codigo_barras || '').trim();
+  const cantidad = Number(req.body.cantidad);
+
+  if (!codigo || !Number.isFinite(cantidad) || cantidad <= 0) {
+    throw new Error('Código o cantidad inválidos.');
+  }
+
+  const producto = (await q('SELECT id, nombre FROM productos WHERE codigo_barras=$1 AND activo=TRUE', [codigo]))[0];
+  
+  if (!producto) {
+    throw new Error('No existe un producto activo con ese código de barras.');
+  }
+
+  await q('UPDATE productos SET stock = stock + $1::numeric WHERE id = $2', [cantidad, producto.id]);
+  
+  res.json({ ok: 1, nombre: producto.nombre });
+}));
+
 app.delete('/api/productos/:id', h(async (req, res) => {
   await q(`
     UPDATE productos
@@ -287,28 +307,17 @@ app.post('/api/cuentas/:id/nombre', h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// =========================================
-// VACIAR CUENTA (BORRAR ITEMS Y DEVOLVER STOCK)
-// =========================================
 app.delete('/api/cuentas/:id/items', h(async (req, res) => {
   await tx(async client => {
-    // 1. Obtener todos los items de esta cuenta para saber cuánto devolver
     const items = await client.query('SELECT producto_id, cantidad FROM cuenta_items WHERE cuenta_id=$1', [req.params.id]);
-    
-    // 2. Devolver el stock a cada producto
     for (const item of items.rows) {
       await client.query('UPDATE productos SET stock=stock+$1::numeric WHERE id=$2', [item.cantidad, item.producto_id]);
     }
-    
-    // 3. Borrar los items de la cuenta
     await client.query('DELETE FROM cuenta_items WHERE cuenta_id=$1', [req.params.id]);
   });
   res.json({ ok: 1 });
 }));
 
-// =========================================
-// AGREGAR PRODUCTOS A CUENTAS (RESTA STOCK)
-// =========================================
 app.post('/api/cuentas/:id/agregar', h(async (req, res) => {
   await tx(async client => {
     const cuenta = await client.query(`
@@ -338,7 +347,6 @@ app.post('/api/cuentas/:id/agregar', h(async (req, res) => {
       throw new Error(`Stock insuficiente de "${p.nombre}". Disponible: ${p.stock} ${p.unidad_medida}.`);
     }
 
-    // RESTO EL STOCK AL PRODUCTO
     await client.query('UPDATE productos SET stock=stock-$1::numeric WHERE id=$2', [cantidad, req.body.producto_id]);
 
     if (item.rowCount) {
@@ -353,9 +361,6 @@ app.post('/api/cuentas/:id/agregar', h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// =========================================
-// MODIFICAR CANTIDADES (RESTA O SUMA STOCK)
-// =========================================
 app.post('/api/items/:id', h(async (req, res) => {
   const esAbsoluta = Object.prototype.hasOwnProperty.call(req.body, 'cantidad');
   const delta = Number(req.body.delta);
@@ -381,12 +386,10 @@ app.post('/api/items/:id', h(async (req, res) => {
 
     const diferencia = nueva - Number(i.cantidad);
 
-    // Si el cajero está AUMENTANDO la cantidad, validamos que haya stock
     if (diferencia > 0 && diferencia > Number(i.stock) + 0.0000001) {
       throw new Error(`Stock insuficiente. Disponible: ${i.stock} ${i.unidad_medida}.`);
     }
 
-    // Ajustamos el stock en la tabla productos
     if (diferencia !== 0) {
       await client.query('UPDATE productos SET stock=stock-$1::numeric WHERE id=$2', [diferencia, i.producto_id]);
     }
@@ -401,9 +404,6 @@ app.post('/api/items/:id', h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// =========================================
-// FACTURAR (YA NO TOCA EL STOCK, SOLO COBRA)
-// =========================================
 app.post('/api/cuentas/:id/cobrar', h(async (req, res) => {
   const metodo = String(req.body.metodo || '');
   const pagado = Number(req.body.pagado || 0);
@@ -436,8 +436,6 @@ app.post('/api/cuentas/:id/cobrar', h(async (req, res) => {
 
     if (metodo === 'efectivo' && pagado < total) throw new Error('Dinero insuficiente.');
 
-    // SE ELIMINÓ EL BUCLE QUE RESTABA EL STOCK AQUÍ
-
     const result = await client.query('SELECT cobrar_cuenta($1,$2,$3) AS venta_id', [req.params.id, metodo, pagado]);
     return result.rows[0].venta_id;
   });
@@ -445,9 +443,6 @@ app.post('/api/cuentas/:id/cobrar', h(async (req, res) => {
   res.json({ ok: 1, venta_id: ventaId });
 }));
 
-// =========================================
-// HISTORIAL Y DEVOLUCIONES
-// =========================================
 app.get('/api/ventas', h(async (req, res) => {
   res.json(await q(`
     SELECT 
@@ -509,27 +504,19 @@ app.post('/api/ventas/:id/devolver', h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// =========================================
-// ELIMINAR CUENTA (ANULAR Y DEVOLVER STOCK)
-// =========================================
 app.delete('/api/cuentas/:id', h(async (req, res) => {
   await tx(async client => {
-    // 1. Devolver stock de los productos antes de borrar
     const items = await client.query('SELECT producto_id, cantidad FROM cuenta_items WHERE cuenta_id=$1', [req.params.id]);
     for (const item of items.rows) {
       await client.query('UPDATE productos SET stock=stock+$1::numeric WHERE id=$2', [item.cantidad, item.producto_id]);
     }
 
-    // 2. Borrar items y la cuenta
     await client.query('DELETE FROM cuenta_items WHERE cuenta_id=$1', [req.params.id]);
     await client.query("DELETE FROM cuentas WHERE id=$1 AND estado='abierta'", [req.params.id]);
   });
   res.json({ ok: 1 });
 }));
 
-// =========================================
-// CAMBIAR CLAVE
-// =========================================
 app.post('/api/clave', h(async (req, res) => {
   const claveActual = String(req.body.actual || '');
   const claveNueva = await claveValida(req.body.nueva);
@@ -544,9 +531,6 @@ app.post('/api/clave', h(async (req, res) => {
   res.json({ ok: 1 });
 }));
 
-// =========================================
-// CAJA
-// =========================================
 app.get('/api/caja', h(async (req, res) => {
   const rows = await q(`
     SELECT c.*,
@@ -614,45 +598,19 @@ app.post('/api/caja/cerrar', h(async (req, res) => {
   res.json(result);
 }));
 
-// =========================================
-// ESTADÍSTICAS
-// =========================================
 app.get('/api/stats', h(async (req, res) => {
   const [d, m, a, c, p, top] = await Promise.all([
-    q(`
-      SELECT TO_CHAR(fecha::date, 'DD/MM/YYYY') AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total
-      FROM ventas WHERE fecha::date = CURRENT_DATE GROUP BY fecha::date ORDER BY fecha::date DESC
-    `),
-    q(`
-      SELECT TO_CHAR(DATE_TRUNC('month', fecha), 'MM/YYYY') AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total
-      FROM ventas WHERE DATE_TRUNC('month', fecha) = DATE_TRUNC('month', CURRENT_DATE) GROUP BY DATE_TRUNC('month', fecha) ORDER BY DATE_TRUNC('month', fecha)
-    `),
-    q(`
-      SELECT TO_CHAR(DATE_TRUNC('year', fecha), 'YYYY') AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total
-      FROM ventas WHERE DATE_TRUNC('year', fecha) = DATE_TRUNC('year', CURRENT_DATE) GROUP BY DATE_TRUNC('year', fecha) ORDER BY DATE_TRUNC('year', fecha)
-    `),
-    q(`
-      SELECT cajero AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total
-      FROM ventas GROUP BY cajero ORDER BY total DESC
-    `),
-    q(`
-      SELECT metodo_pago AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total
-      FROM ventas GROUP BY metodo_pago ORDER BY total DESC
-    `),
-    q(`
-      SELECT nombre_producto AS nombre, SUM(cantidad) AS cantidad, SUM(subtotal) AS total
-      FROM venta_items GROUP BY nombre_producto ORDER BY total DESC LIMIT 10
-    `)
+    q(`SELECT TO_CHAR(fecha::date, 'DD/MM/YYYY') AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total FROM ventas WHERE fecha::date = CURRENT_DATE GROUP BY fecha::date ORDER BY fecha::date DESC`),
+    q(`SELECT TO_CHAR(DATE_TRUNC('month', fecha), 'MM/YYYY') AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total FROM ventas WHERE DATE_TRUNC('month', fecha) = DATE_TRUNC('month', CURRENT_DATE) GROUP BY DATE_TRUNC('month', fecha) ORDER BY DATE_TRUNC('month', fecha)`),
+    q(`SELECT TO_CHAR(DATE_TRUNC('year', fecha), 'YYYY') AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total FROM ventas WHERE DATE_TRUNC('year', fecha) = DATE_TRUNC('year', CURRENT_DATE) GROUP BY DATE_TRUNC('year', fecha) ORDER BY DATE_TRUNC('year', fecha)`),
+    q(`SELECT cajero AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total FROM ventas GROUP BY cajero ORDER BY total DESC`),
+    q(`SELECT metodo_pago AS k, COUNT(*)::int AS num_ventas, SUM(total) AS total FROM ventas GROUP BY metodo_pago ORDER BY total DESC`),
+    q(`SELECT nombre_producto AS nombre, SUM(cantidad) AS cantidad, SUM(subtotal) AS total FROM venta_items GROUP BY nombre_producto ORDER BY total DESC LIMIT 10`)
   ]);
-
   res.json({ d, m, a, c, p, top });
 }));
 
-// =========================================
-// ARCHIVOS Y SERVIDOR
-// =========================================
 app.use(express.static('public'));
-
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
