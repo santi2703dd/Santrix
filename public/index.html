@@ -67,10 +67,11 @@ const api=async(u,m='GET',b)=>{
 let P=[],C=[],cur=null,caja=null,tab='facturar',M=[],sel=0;
 const total=c=>(c?.items||[]).reduce((s,i)=>s+Number(i.cantidad)*Number(i.precio),0);
 
-// SONIDOS DEL SISTEMA (Web Audio API)
+// SONIDOS DEL SISTEMA
 function playBeep() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain); gain.connect(ctx.destination);
@@ -84,11 +85,11 @@ function playBeep() {
 function playSound() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain); gain.connect(ctx.destination);
     osc.type = 'sine';
-    // Sonido tipo caja registradora
     osc.frequency.setValueAtTime(1046.50, ctx.currentTime); 
     osc.frequency.setValueAtTime(1318.51, ctx.currentTime + 0.1); 
     gain.gain.setValueAtTime(0.3, ctx.currentTime);
@@ -171,11 +172,21 @@ function cobro(){
  M=[];$('#sc').focus();
 }
 async function abrirCuenta(id){cur=id;await load();cobro()}
-function guardarPendiente(){if(!cur)return;cur=null;cobro()}
+
+// CORRECCIÓN AQUÍ: Al dejar pendiente, crea una cuenta nueva automáticamente
+async function guardarPendiente(){
+ if(!cur) return;
+ try{
+  const r=await api('/cuentas','POST',{});
+  cur=r.id;
+  await load();
+  cobro();
+ }catch(e){alert(e.message)}
+}
+
 function sug(){const v=nz($('#sc').value.trim());M=v?P.filter(p=>nz(p.nombre).includes(v)||String(p.codigo_barras||'').includes(v)).sort((a,b)=>Number(nz(b.nombre).startsWith(v))-Number(nz(a.nombre).startsWith(v))).slice(0,8):[];sel=0;pintar()}
 function pintar(){const g=$('#sg');if(!g)return;g.innerHTML=M.map((p,i)=>{const u=p.unidad_medida||'unidad';return `<button class="${i===sel?'on':''}" onclick="add(${p.id})" ${Number(p.stock)<=0?'disabled':''}>${p.nombre} · ${fmt(p.precio)} por ${unidadNombre(u)} · Stock: ${formatoCantidad(p.stock,u)} ${unidadNombre(u)}${Number(p.stock)<=0?' · AGOTADO':''}</button>`}).join('');}
 
-// DOBLE ENTER
 function buscarEnter(e) {
   if (e.key === 'Enter') {
     e.preventDefault();
@@ -212,7 +223,7 @@ async function add(pid){
  try{
   if(!cur){const r=await api('/cuentas','POST',{});cur=r.id}
   await api(`/cuentas/${cur}/agregar`,'POST',{producto_id:pid,cantidad:1});
-  playBeep(); // <--- SONIDO AL AGREGAR PRODUCTO
+  playBeep();
   await load();
   cobro();
  }catch(e){alert(e.message)}
@@ -249,11 +260,10 @@ async function cobrar(metodo){
  try{
   const resultado=await api(`/cuentas/${cur}/cobrar`,'POST',{pagado:pg,metodo});
   
-  playSound(); // <--- SONIDO DE FACTURACIÓN EXITOSA
+  playSound();
   
   if(pg>t) alert('Cambio para el cliente: '+fmt(pg-t));
   
-  // CORRECCIÓN: Creamos una cuenta nueva para el siguiente cliente en lugar de abrir una pendiente
   cur=null;
   const r=await api('/cuentas','POST',{});
   cur=r.id;
