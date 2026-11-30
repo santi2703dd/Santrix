@@ -276,7 +276,6 @@ app.post('/api/cuentas', h(async (req, res) => {
   res.json(cuenta);
 }));
 
-// ACTUALIZAR NOMBRE DE LA CUENTA
 app.post('/api/cuentas/:id/nombre', h(async (req, res) => {
   const nombre = String(req.body.nombre || '').trim();
   if (!nombre) throw new Error('El nombre no puede estar vacío.');
@@ -289,15 +288,26 @@ app.post('/api/cuentas/:id/nombre', h(async (req, res) => {
 }));
 
 // =========================================
-// VACIAR CUENTA (BORRAR ITEMS)
+// VACIAR CUENTA (BORRAR ITEMS Y DEVOLVER STOCK)
 // =========================================
 app.delete('/api/cuentas/:id/items', h(async (req, res) => {
-  await q('DELETE FROM cuenta_items WHERE cuenta_id=$1', [req.params.id]);
+  await tx(async client => {
+    // 1. Obtener todos los items de esta cuenta para saber cuánto devolver
+    const items = await client.query('SELECT producto_id, cantidad FROM cuenta_items WHERE cuenta_id=$1', [req.params.id]);
+    
+    // 2. Devolver el stock a cada producto
+    for (const item of items.rows) {
+      await client.query('UPDATE productos SET stock=stock+$1::numeric WHERE id=$2', [item.cantidad, item.producto_id]);
+    }
+    
+    // 3. Borrar los items de la cuenta
+    await client.query('DELETE FROM cuenta_items WHERE cuenta_id=$1', [req.params.id]);
+  });
   res.json({ ok: 1 });
 }));
 
 // =========================================
-// AGREGAR PRODUCTOS A CUENTAS
+// AGREGAR PRODUCTOS A CUENTAS (RESTA STOCK)
 // =========================================
 app.post('/api/cuentas/:id/agregar', h(async (req, res) => {
   await tx(async client => {
@@ -328,6 +338,9 @@ app.post('/api/cuentas/:id/agregar', h(async (req, res) => {
       throw new Error(`Stock insuficiente de "${p.nombre}". Disponible: ${p.stock} ${p.unidad_medida}.`);
     }
 
+    // RESTO EL STOCK AL PRODUCTO
+    await client.query('UPDATE productos SET stock=stock-$1::numeric WHERE id=$2', [cantidad, req.body.producto_id]);
+
     if (item.rowCount) {
       await client.query('UPDATE cuenta_items SET cantidad=$2 WHERE id=$1', [item.rows[0].id, nueva]);
     } else {
@@ -341,7 +354,7 @@ app.post('/api/cuentas/:id/agregar', h(async (req, res) => {
 }));
 
 // =========================================
-// MODIFICAR CANTIDADES
+// MODIFICAR CANTIDADES (RESTA O SUMA STOCK)
 // =========================================
 app.post('/api/items/:id', h(async (req, res) => {
   const esAbsoluta = Object.prototype.hasOwnProperty.call(req.body, 'cantidad');
@@ -366,8 +379,16 @@ app.post('/api/items/:id', h(async (req, res) => {
 
     if (!Number.isFinite(nueva) || nueva < 0) throw new Error('La cantidad no es válida.');
 
-    if (nueva > Number(i.stock) + 0.0000001) {
+    const diferencia = nueva - Number(i.cantidad);
+
+    // Si el cajero está AUMENTANDO la cantidad, validamos que haya stock
+    if (diferencia > 0 && diferencia > Number(i.stock) + 0.0000001) {
       throw new Error(`Stock insuficiente. Disponible: ${i.stock} ${i.unidad_medida}.`);
+    }
+
+    // Ajustamos el stock en la tabla productos
+    if (diferencia !== 0) {
+      await client.query('UPDATE productos SET stock=stock-$1::numeric WHERE id=$2', [diferencia, i.producto_id]);
     }
 
     if (nueva === 0) {
@@ -381,7 +402,7 @@ app.post('/api/items/:id', h(async (req, res) => {
 }));
 
 // =========================================
-// FACTURAR
+// FACTURAR (YA NO TOCA EL STOCK, SOLO COBRA)
 // =========================================
 app.post('/api/cuentas/:id/cobrar', h(async (req, res) => {
   const metodo = String(req.body.metodo || '');
@@ -410,18 +431,12 @@ app.post('/api/cuentas/:id/cobrar', h(async (req, res) => {
 
     let total = 0;
     for (const item of items.rows) {
-      const cantidad = Number(item.cantidad);
-      if (cantidad > Number(item.stock) + 0.0000001) {
-        throw new Error(`Stock insuficiente de "${item.nombre}". Disponible: ${item.stock} ${item.unidad_medida}.`);
-      }
-      total += cantidad * Number(item.precio_unitario);
+      total += Number(item.cantidad) * Number(item.precio_unitario);
     }
 
     if (metodo === 'efectivo' && pagado < total) throw new Error('Dinero insuficiente.');
 
-    for (const item of items.rows) {
-      await client.query('UPDATE productos SET stock=stock-$1::numeric WHERE id=$2', [item.cantidad, item.producto_id]);
-    }
+    // SE ELIMINÓ EL BUCLE QUE RESTABA EL STOCK AQUÍ
 
     const result = await client.query('SELECT cobrar_cuenta($1,$2,$3) AS venta_id', [req.params.id, metodo, pagado]);
     return result.rows[0].venta_id;
@@ -467,12 +482,8 @@ app.post('/api/ventas/:id/devolver', h(async (req, res) => {
       [req.params.id]
     );
 
-    if (!venta.rowCount) {
-      throw new Error('La venta no existe.');
-    }
-    if (venta.rows[0].estado === 'devuelta') {
-      throw new Error('Esta venta ya fue devuelta anteriormente.');
-    }
+    if (!venta.rowCount) throw new Error('La venta no existe.');
+    if (venta.rows[0].estado === 'devuelta') throw new Error('Esta venta ya fue devuelta anteriormente.');
 
     await client.query(`
       UPDATE ventas 
@@ -488,7 +499,7 @@ app.post('/api/ventas/:id/devolver', h(async (req, res) => {
     for (const item of items.rows) {
       if (item.producto_id) {
         await client.query(
-          "UPDATE productos SET stock = stock + $1 WHERE id = $2",
+          "UPDATE productos SET stock = stock + $1::numeric WHERE id = $2",
           [item.cantidad, item.producto_id]
         );
       }
@@ -499,10 +510,17 @@ app.post('/api/ventas/:id/devolver', h(async (req, res) => {
 }));
 
 // =========================================
-// ELIMINAR CUENTA
+// ELIMINAR CUENTA (ANULAR Y DEVOLVER STOCK)
 // =========================================
 app.delete('/api/cuentas/:id', h(async (req, res) => {
   await tx(async client => {
+    // 1. Devolver stock de los productos antes de borrar
+    const items = await client.query('SELECT producto_id, cantidad FROM cuenta_items WHERE cuenta_id=$1', [req.params.id]);
+    for (const item of items.rows) {
+      await client.query('UPDATE productos SET stock=stock+$1::numeric WHERE id=$2', [item.cantidad, item.producto_id]);
+    }
+
+    // 2. Borrar items y la cuenta
     await client.query('DELETE FROM cuenta_items WHERE cuenta_id=$1', [req.params.id]);
     await client.query("DELETE FROM cuentas WHERE id=$1 AND estado='abierta'", [req.params.id]);
   });
