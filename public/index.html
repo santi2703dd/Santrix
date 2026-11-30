@@ -40,12 +40,33 @@ table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:11px 10p
 @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
 
+/* ESTILOS MODAL CÁMARA */
+#camera-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 10000; place-items: center; padding: 20px; }
+#reader { width: 100%; max-width: 500px; background: #000; border-radius: 16px; overflow: hidden; border: 2px solid var(--line); }
+#reader video { width: 100% !important; border-radius: 14px; }
+.camera-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; color: #fff; }
+.camera-header button { background: var(--red); border: none; color: #fff; }
+
 @media(max-width:850px){.g,.g3{grid-template-columns:1fr}.card{padding:16px}main{padding:16px 12px 32px}nav{padding:10px 12px}nav span{margin-left:0!important;width:100%;justify-content:flex-end}}
 @media(max-width:520px){nav button{flex:1;padding:9px 8px;font-size:13px}table{font-size:13px}td,th{padding:8px 5px}.login-card{padding:26px 22px}.login-card h1{font-size:26px}.action-row button{flex:1}.qty-input{width:85px}}
 </style>
+<!-- LIBRERÍA PARA LEER CÓDIGOS DE BARRAS CON LA CÁMARA -->
+<script src="https://unpkg.com/html5-qrcode"></script>
 </head>
 <body>
 <div id="app"></div>
+
+<!-- MODAL DE LA CÁMARA (OCULTO POR DEFECTO) -->
+<div id="camera-modal">
+  <div style="width:100%;max-width:500px;">
+    <div class="camera-header">
+      <b>Escaneando código...</b>
+      <button onclick="cerrarCamara()">Cerrar ✕</button>
+    </div>
+    <div id="reader"></div>
+  </div>
+</div>
+
 <script>
 const $=s=>document.querySelector(s);
 const cop=new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0});
@@ -57,14 +78,21 @@ const pasoUnidad=u=>u==='kg'?'0.001':'1';
 const formatoCantidad=(n,u)=>u==='kg'?Number(n||0).toFixed(3):String(Number(n||0));
 
 const api=async(u,m='GET',b)=>{
- const r=await fetch('/api'+u,{method:m,headers:{'Content-Type':'application/json'},body:b!==undefined?JSON.stringify(b):undefined});
- const d=await r.json().catch(()=>null);
- if(r.status===401){login();throw new Error('Sesión no autorizada')}
- if(!r.ok)throw new Error(d?.error||'Error');
- return d;
+ try {
+   const r=await fetch('/api'+u,{method:m,headers:{'Content-Type':'application/json'},body:b!==undefined?JSON.stringify(b):undefined});
+   const d=await r.json().catch(()=>null);
+   if(r.status===401){login();throw new Error('Sesión no autorizada')}
+   if(!r.ok)throw new Error(d?.error||'Error en el servidor');
+   return d;
+ } catch (error) {
+   if (error.message === 'Failed to fetch' || error.name === 'TypeError') {
+     throw new Error('Fallo de conexión. Revisa tu internet o espera unos segundos (el servidor puede estar despertando).');
+   }
+   throw error;
+ }
 };
 
-let P=[],C=[],cur=null,caja=null,tab='facturar',M=[],sel=0;
+let P=[],C=[],cur=null,caja=null,tab='facturar',M=[],sel=0,sugTimer=null,ignoreNextEnter=false;
 const total=c=>(c?.items||[]).reduce((s,i)=>s+Number(i.cantidad)*Number(i.precio),0);
 
 // SONIDOS DEL SISTEMA
@@ -96,6 +124,38 @@ function playSound() {
     gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
     osc.start(); osc.stop(ctx.currentTime + 0.4);
   } catch(e) {}
+}
+
+// LÓGICA DE LA CÁMARA
+let html5QrCode = null;
+function abrirCamara() {
+  document.getElementById('camera-modal').style.display = 'grid';
+  if (!html5QrCode) {
+    html5QrCode = new Html5Qrcode("reader");
+  }
+  
+  html5QrCode.start(
+    { facingMode: "environment" },
+    { fps: 10, qrbox: { width: 250, height: 150 } },
+    (decodedText) => {
+      cerrarCamara();
+      $('#sc').value = decodedText;
+      buscarEnter({ key: 'Enter', preventDefault: ()=>{}, target: $('#sc') });
+    },
+    (errorMessage) => {}
+  ).catch(err => {
+    alert("No se pudo acceder a la cámara. Asegúrate de dar permisos o usar HTTPS.");
+    cerrarCamara();
+  });
+}
+
+function cerrarCamara() {
+  document.getElementById('camera-modal').style.display = 'none';
+  if (html5QrCode && html5QrCode.isScanning) {
+    html5QrCode.stop().then(() => {
+      html5QrCode.clear();
+    }).catch(err => console.log(err));
+  }
 }
 
 // NOTIFICACIONES DE STOCK
@@ -138,7 +198,6 @@ function login(){
 }
 async function entrar(){try{await api('/login','POST',{usuario:$('#u').value,clave:$('#k').value});await init()}catch(e){if($('#k'))$('#k').value='';if(e.message!=='Sesión no autorizada')alert(e.message)}}
 
-// CORRECCIÓN: load ya no cambia de cuenta si la actual sigue existiendo
 async function load(){
  [P,C,caja]=await Promise.all([api('/productos'),api('/cuentas'),api('/caja')]);
  if(!cur || !C.find(x=>x.id==cur)) {
@@ -157,7 +216,12 @@ function cobro(){
  if(!caja){$('#v').innerHTML='<div class="card">Primero abra la caja en la pestaña <b>Caja</b>.</div>';return}
  const c=C.find(x=>x.id==cur);
  $('#v').innerHTML=`<div class="g"><div class="card">
-  <input id="sc" autocomplete="off" oninput="sug()" onkeydown="buscarEnter(event)" placeholder="Escanee o escriba nombre / código" style="width:100%;font-size:18px"><div id="sg"></div>
+  <div style="display:flex;gap:10px">
+    <!-- MAXLENGTH AGREGADO AQUÍ PARA PROTEGER DE LECTORES PEGADOS -->
+    <input id="sc" autocomplete="off" oninput="sug()" onkeydown="buscarEnter(event)" maxlength="40" placeholder="Escanee o escriba nombre / código" style="width:100%;font-size:18px">
+    <button onclick="abrirCamara()" style="padding:0 20px;font-size:20px" title="Escanear con Cámara">📷</button>
+  </div>
+  <div id="sg"></div>
   ${c?`${c.items.length?`<table><tr><th>Producto</th><th>Cantidad</th><th class="r">Total</th></tr>${c.items.map(i=>{const u=i.unidad_medida||'unidad';return `<tr><td>${i.nombre}<div class="hint">${fmt(i.precio)} por ${unidadNombre(u)}</div></td><td><div class="qty-controls"><button onclick="qty(${i.id},-${u==='kg'?'0.001':'1'})">−</button><input class="qty-input" type="number" min="0" step="${pasoUnidad(u)}" value="${formatoCantidad(i.cantidad,u)}" onchange="setQty(${i.id},this.value)" aria-label="Cantidad de ${i.nombre}"><button onclick="qty(${i.id},${u==='kg'?'0.001':'1'})">+</button></div><div class="hint">${unidadNombre(u)}</div></td><td class="r">${fmt(i.cantidad*i.precio)}</td></tr>`}).join('')}</table>
    <div class="total-panel"><div style="font-size:14px;font-weight:700">TOTAL A FACTURAR</div><div style="font-size:36px;font-weight:800">${fmt(total(c))}</div><div style="font-size:13px">Productos en esta cuenta: ${c.items.length}</div></div>
    <div class="action-row">
@@ -182,24 +246,70 @@ function cobro(){
 }
 async function abrirCuenta(id){cur=id;await load();cobro()}
 
-// CORRECCIÓN: Inyecta la cuenta nueva en memoria para no perder el foco
 async function guardarPendiente(){
  if(!cur) return;
  try{
   const r=await api('/cuentas','POST',{});
-  C.push({ id: r.id, nombre: 'Cuenta ' + r.id, items: [] }); // Inyección en memoria
+  C.push({ id: r.id, nombre: 'Cuenta ' + r.id, items: [] });
   cur=r.id;
   await load();
   cobro();
  }catch(e){alert(e.message)}
 }
 
-function sug(){const v=nz($('#sc').value.trim());M=v?P.filter(p=>nz(p.nombre).includes(v)||String(p.codigo_barras||'').includes(v)).sort((a,b)=>Number(nz(b.nombre).startsWith(v))-Number(nz(a.nombre).startsWith(v))).slice(0,8):[];sel=0;pintar()}
+// --- LÓGICA SUG CON PROTECCIÓN TOTAL ---
+function sug(){
+  const val = $('#sc').value.trim();
+  if(!val) { M=[]; pintar(); return; }
+
+  // Si el texto es demasiado largo (más de 40 caracteres), lo borramos por seguridad
+  if (val.length >= 40) {
+    $('#sc').value = '';
+    M=[]; pintar();
+    return;
+  }
+
+  clearTimeout(sugTimer);
+  sugTimer = setTimeout(() => {
+    // 1. BUSCAR SI HAY UN CÓDIGO EXACTO
+    const exactoBar = P.find(p => String(p.codigo_barras) === val);
+    if (exactoBar) {
+       ignoreNextEnter = true;
+       $('#sc').value = '';
+       M = [];
+       pintar();
+       add(exactoBar.id);
+       setTimeout(() => { ignoreNextEnter = false; }, 200);
+       return;
+    }
+
+    // 2. SI EL LECTOR SE VOLVIÓ LOCO Y ESCRIBIÓ EL CÓDIGO VARIAS VECES JUNTAS
+    const matchLargo = P.find(p => p.codigo_barras && val.includes(String(p.codigo_barras)));
+    if (matchLargo && val.length > String(matchLargo.codigo_barras).length) {
+       ignoreNextEnter = true;
+       $('#sc').value = '';
+       M = [];
+       pintar();
+       add(matchLargo.id);
+       setTimeout(() => { ignoreNextEnter = false; }, 200);
+       return;
+    }
+
+    // 3. SUGERENCIAS NORMALES
+    const v=nz(val);
+    M=v?P.filter(p=>nz(p.nombre).includes(v)||String(p.codigo_barras||'').includes(v)).sort((a,b)=>Number(nz(b.nombre).startsWith(v))-Number(nz(a.nombre).startsWith(v))).slice(0,8):[];
+    sel=0;
+    pintar();
+  }, 50);
+}
+
 function pintar(){const g=$('#sg');if(!g)return;g.innerHTML=M.map((p,i)=>{const u=p.unidad_medida||'unidad';return `<button class="${i===sel?'on':''}" onclick="add(${p.id})" ${Number(p.stock)<=0?'disabled':''}>${p.nombre} · ${fmt(p.precio)} por ${unidadNombre(u)} · Stock: ${formatoCantidad(p.stock,u)} ${unidadNombre(u)}${Number(p.stock)<=0?' · AGOTADO':''}</button>`}).join('');}
 
 function buscarEnter(e) {
   if (e.key === 'Enter') {
     e.preventDefault();
+    if (ignoreNextEnter) return;
+
     const val = $('#sc').value.trim();
     if (M.length > 0) {
       add(M[sel].id);
@@ -208,7 +318,8 @@ function buscarEnter(e) {
       if (exacto) {
         add(exacto.id);
       } else {
-        alert('Producto no encontrado');
+        // Si el código no existe, limpiamos la barra
+        $('#sc').value = '';
       }
     } else {
       e.target.blur();
