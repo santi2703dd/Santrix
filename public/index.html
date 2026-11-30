@@ -137,7 +137,16 @@ function login(){
  $('#k').focus();
 }
 async function entrar(){try{await api('/login','POST',{usuario:$('#u').value,clave:$('#k').value});await init()}catch(e){if($('#k'))$('#k').value='';if(e.message!=='Sesión no autorizada')alert(e.message)}}
-async function load(){[P,C,caja]=await Promise.all([api('/productos'),api('/cuentas'),api('/caja')]);if(!C.find(x=>x.id==cur))cur=C[0]?.id||null;revisarStock();}
+
+// CORRECCIÓN: load ya no cambia de cuenta si la actual sigue existiendo
+async function load(){
+ [P,C,caja]=await Promise.all([api('/productos'),api('/cuentas'),api('/caja')]);
+ if(!cur || !C.find(x=>x.id==cur)) {
+   cur = C.length > 0 ? C[0].id : null;
+ }
+ revisarStock();
+}
+
 async function init(){await api('/yo');await load();if(caja&&C.length===0){const r=await api('/cuentas','POST',{});cur=r.id;await load()}show(tab)}
 function show(t){tab=t;$('#app').innerHTML=`<nav>${[['facturar','Facturar'],['prod','Productos'],['caja','Caja'],['hist','Historial'],['stats','Estadísticas']].map(([k,l])=>`<button class="${k===t?'on':''}" onclick="show('${k}')">${l}</button>`).join('')}<span class="m" style="margin-left:auto;align-self:center">Administrador <button onclick="salir()">Salir</button></span></nav><main id="v"></main>`;({facturar:cobro,prod,caja:cajaV,hist:hist,stats})[t]()}
 
@@ -173,11 +182,12 @@ function cobro(){
 }
 async function abrirCuenta(id){cur=id;await load();cobro()}
 
-// CORRECCIÓN AQUÍ: Al dejar pendiente, crea una cuenta nueva automáticamente
+// CORRECCIÓN: Inyecta la cuenta nueva en memoria para no perder el foco
 async function guardarPendiente(){
  if(!cur) return;
  try{
   const r=await api('/cuentas','POST',{});
+  C.push({ id: r.id, nombre: 'Cuenta ' + r.id, items: [] }); // Inyección en memoria
   cur=r.id;
   await load();
   cobro();
@@ -217,7 +227,15 @@ async function renombrarCuenta(id, nombreActual) {
  }
 }
 
-async function nueva(){try{const r=await api('/cuentas','POST',{});cur=r.id;await load();cobro()}catch(e){alert(e.message)}}
+async function nueva(){
+ try{
+  const r=await api('/cuentas','POST',{});
+  C.push({ id: r.id, nombre: 'Cuenta ' + r.id, items: [] });
+  cur=r.id;
+  await load();
+  cobro();
+ }catch(e){alert(e.message)}
+}
 
 async function add(pid){
  try{
@@ -266,6 +284,7 @@ async function cobrar(metodo){
   
   cur=null;
   const r=await api('/cuentas','POST',{});
+  C.push({ id: r.id, nombre: 'Cuenta ' + r.id, items: [] });
   cur=r.id;
   
   await load();
