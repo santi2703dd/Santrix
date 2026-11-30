@@ -146,7 +146,7 @@ async function cobrar(metodo){const c=C.find(x=>x.id==cur);if(!c||!c.items.lengt
 async function anular(){if(!cur)return;if(confirm('¿Anular la cuenta?')){try{await api(`/cuentas/${cur}`,'DELETE');cur=null;await load();cobro()}catch(e){alert(e.message)}}}
 
 // =========================================
-// HISTORIAL Y DEVOLUCIONES
+// HISTORIAL Y DEVOLUCIONES (TABLA)
 // =========================================
 function pedirClave(titulo){
  return new Promise(res=>{
@@ -162,16 +162,60 @@ function pedirClave(titulo){
  });
 }
 
+function toggleDetalle(id){
+ const el=document.getElementById('detalle-'+id);
+ if(el)el.style.display=el.style.display==='none'?'table-row':'none';
+}
+
 async function hist(){
  try{
   const V=await api('/ventas');
-  $('#v').innerHTML=V.length?V.map(v=>{
-   const dev=v.estado==='devuelta';
-   return `<div class="card"><div class="form-row" style="justify-content:space-between"><b>Venta #${v.id}</b><span class="m">${new Date(v.fecha).toLocaleString('es-CO')}</span></div>
-   <p class="hint">${v.metodo_pago} · ${v.cajero}${dev?` · <span style="color:var(--red)">DEVUELTA el ${new Date(v.devuelta_en).toLocaleString('es-CO')}</span>`:''}</p>
-   <table><tr><th>Producto</th><th>Cantidad</th><th class="r">Subtotal</th></tr>${v.items.map(i=>`<tr><td>${i.nombre}</td><td>${Number(i.cantidad)}</td><td class="r">${fmt(i.subtotal)}</td></tr>`).join('')}</table>
-   <div class="form-row" style="justify-content:space-between;margin-top:10px"><span class="big" style="${dev?'text-decoration:line-through;color:var(--muted)':''}">${fmt(v.total)}</span>${dev?'':`<button onclick="devolver(${v.id})">Devolver venta</button>`}</div></div>`;
-  }).join(''):'<div class="card empty">Todavía no hay ventas.</div>';
+  if(!V.length){
+   $('#v').innerHTML='<div class="card empty">Todavía no hay ventas registradas.</div>';
+   return;
+  }
+  
+  $('#v').innerHTML=`<div class="card">
+   <table style="margin-top:0">
+    <thead>
+     <tr>
+      <th>Venta</th>
+      <th>Fecha y Hora</th>
+      <th>Método</th>
+      <th>Total</th>
+      <th>Estado</th>
+      <th class="r">Acciones</th>
+     </tr>
+    </thead>
+    <tbody>
+     ${V.map(v=>{
+      const dev=v.estado==='devuelta';
+      return `
+       <tr style="${dev?'opacity:0.7;':''}">
+        <td><b>#${v.id}</b></td>
+        <td>${new Date(v.fecha).toLocaleString('es-CO')}</td>
+        <td>${v.metodo_pago}</td>
+        <td style="${dev?'text-decoration:line-through;color:var(--muted)':'font-weight:800'}">${fmt(v.total)}</td>
+        <td>${dev?`<span style="color:var(--red);font-size:12px;font-weight:bold">DEVUELTA</span>`:`<span style="color:var(--green);font-size:12px;font-weight:bold">COMPLETADA</span>`}</td>
+        <td class="r" style="white-space:nowrap">
+         <button onclick="toggleDetalle(${v.id})" style="padding:6px 12px;font-size:13px;margin-right:5px;background:#252c29">Ver Productos</button>
+         ${!dev?`<button onclick="devolver(${v.id})" style="padding:6px 12px;font-size:13px;color:var(--red);border-color:var(--red)">Devolver</button>`:''}
+        </td>
+       </tr>
+       <tr id="detalle-${v.id}" style="display:none;background:#171b1e;">
+        <td colspan="6" style="padding:15px 20px;">
+         <div style="font-size:13px;color:var(--muted);margin-bottom:8px;">Productos de la venta #${v.id}:</div>
+         <table style="margin-top:0;background:#1f2428;border-radius:8px;">
+          <tr><th>Producto</th><th>Cantidad</th><th class="r">Subtotal</th></tr>
+          ${v.items.map(i=>`<tr><td>${i.nombre}</td><td>${Number(i.cantidad)}</td><td class="r">${fmt(i.subtotal)}</td></tr>`).join('')}
+         </table>
+        </td>
+       </tr>
+      `;
+     }).join('')}
+    </tbody>
+   </table>
+  </div>`;
  }catch(e){alert(e.message)}
 }
 
