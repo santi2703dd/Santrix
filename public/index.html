@@ -219,7 +219,7 @@ function cobro(){
  const c=C.find(x=>x.id==cur);
  $('#v').innerHTML=`<div class="g"><div class="card">
   <div style="display:flex;gap:10px">
-    <input id="sc" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="sug()" onkeydown="buscarEnter(event)" maxlength="40" placeholder="Escanee o escriba nombre / código" style="width:100%;font-size:18px">
+    <input id="sc" name="n_${Math.random()}" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="sug()" onkeydown="buscarEnter(event)" maxlength="40" placeholder="Escanee o escriba nombre / código" style="width:100%;font-size:18px">
     <button onclick="abrirCamara()" style="padding:0 20px;font-size:20px" title="Escanear con Cámara">📷</button>
   </div>
   <div id="sg"></div>
@@ -429,8 +429,7 @@ function prod(){
   <b>📦 Entrada de Mercancía (Sumar Stock)</b>
   <p class="m">Escanea el producto, escribe cuántas unidades llegaron y presiona "Sumar".</p>
   <div class="form-row" style="margin-top:15px">
-    <!-- AQUI ESTA EL TRUCO: autocomplete="new-password" -->
-    <input id="scanStock" placeholder="Escanee código de barras aquí..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault(); agregarStock();}" style="flex:2">
+    <input id="scanStock" name="s_${Math.random()}" placeholder="Escanee código de barras aquí..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault(); agregarStock();}" style="flex:2">
     <input id="qtyStock" type="number" min="1" value="1" placeholder="Cantidad" style="flex:1;max-width:120px" autocomplete="new-password">
     <button class="p" onclick="agregarStock()">Sumar al Inventario</button>
   </div>
@@ -440,8 +439,8 @@ function prod(){
  <!-- CREAR / EDITAR PRODUCTO -->
  <div class="card"><b>Crear / Editar Producto</b><input type="hidden" id="pid">
   <p class="form-row">
-   <input id="pn" placeholder="Nombre" autocomplete="new-password" autocorrect="off" spellcheck="false">
-   <input id="pc" placeholder="Código de barras" autocomplete="new-password" autocorrect="off" spellcheck="false">
+   <input id="pn" name="n_${Math.random()}" placeholder="Nombre" autocomplete="new-password" autocorrect="off" spellcheck="false">
+   <input id="pc" name="c_${Math.random()}" placeholder="Código de barras" autocomplete="new-password" autocorrect="off" spellcheck="false">
    <input id="pa" placeholder="Atajo (Tecla)" onkeydown="cap(event)" style="max-width:200px" autocomplete="new-password">
   </p>
   <p class="form-row">
