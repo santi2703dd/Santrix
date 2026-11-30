@@ -67,6 +67,36 @@ const api=async(u,m='GET',b)=>{
 let P=[],C=[],cur=null,caja=null,tab='facturar',M=[],sel=0;
 const total=c=>(c?.items||[]).reduce((s,i)=>s+Number(i.cantidad)*Number(i.precio),0);
 
+// SONIDOS DEL SISTEMA (Web Audio API)
+function playBeep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1500, ctx.currentTime);
+    gain.gain.setValueAtTime(0.05, ctx.currentTime);
+    osc.start(); osc.stop(ctx.currentTime + 0.05);
+  } catch(e) {}
+}
+
+function playSound() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.type = 'sine';
+    // Sonido tipo caja registradora
+    osc.frequency.setValueAtTime(1046.50, ctx.currentTime); 
+    osc.frequency.setValueAtTime(1318.51, ctx.currentTime + 0.1); 
+    gain.gain.setValueAtTime(0.3, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+    osc.start(); osc.stop(ctx.currentTime + 0.4);
+  } catch(e) {}
+}
+
 // NOTIFICACIONES DE STOCK
 let stockNotificado = {};
 function notificar(msg, tipo = 'warn') {
@@ -177,7 +207,17 @@ async function renombrarCuenta(id, nombreActual) {
 }
 
 async function nueva(){try{const r=await api('/cuentas','POST',{});cur=r.id;await load();cobro()}catch(e){alert(e.message)}}
-async function add(pid){try{if(!cur){const r=await api('/cuentas','POST',{});cur=r.id}await api(`/cuentas/${cur}/agregar`,'POST',{producto_id:pid,cantidad:1});await load();cobro()}catch(e){alert(e.message)}}
+
+async function add(pid){
+ try{
+  if(!cur){const r=await api('/cuentas','POST',{});cur=r.id}
+  await api(`/cuentas/${cur}/agregar`,'POST',{producto_id:pid,cantidad:1});
+  playBeep(); // <--- SONIDO AL AGREGAR PRODUCTO
+  await load();
+  cobro();
+ }catch(e){alert(e.message)}
+}
+
 async function qty(id,d){try{await api(`/items/${id}`,'POST',{delta:d});await load();cobro()}catch(e){alert(e.message)}}
 async function setQty(id,valor){try{const cantidad=Number(valor);if(!Number.isFinite(cantidad)||cantidad<0){alert('Ingresa una cantidad válida.');return cobro()}await api(`/items/${id}`,'POST',{cantidad});await load();cobro()}catch(e){alert(e.message);await load();cobro()}}
 
@@ -188,8 +228,44 @@ async function vaciarCuenta(){
  }
 }
 
-async function cobrar(metodo){const c=C.find(x=>x.id==cur);if(!c||!c.items.length){alert('Esta cuenta no tiene productos para facturar.');return}const t=total(c);let pg=t;if(metodo==='efectivo'){const m=prompt(`TOTAL A PAGAR: ${fmt(t)}\n¿Con cuánto paga? (vacío = pago exacto)`,'');if(m===null)return;pg=m===''?t:Number(m);if(!Number.isFinite(pg)||pg<t){alert('El pago es menor al total o no es válido.');return}}else if(!confirm(`¿Confirmar pago por Nequi de ${fmt(t)}?`))return;
- try{const resultado=await api(`/cuentas/${cur}/cobrar`,'POST',{pagado:pg,metodo});if(pg>t)alert('Cambio para el cliente: '+fmt(pg-t));cur=null;await load();if(C.length===0){const r=await api('/cuentas','POST',{});cur=r.id;await load()}cobro()}catch(e){console.error('Error al facturar:',e);alert(e.message||'No se pudo facturar. Comprueba el historial de ventas antes de volver a intentarlo.')}}
+async function cobrar(metodo){
+ const c=C.find(x=>x.id==cur);
+ if(!c||!c.items.length){
+  alert('Esta cuenta no tiene productos para facturar.');
+  return;
+ }
+ const t=total(c);
+ let pg=t;
+ if(metodo==='efectivo'){
+  const m=prompt(`TOTAL A PAGAR: ${fmt(t)}\n¿Con cuánto paga? (vacío = pago exacto)`,'');
+  if(m===null)return;
+  pg=m===''?t:Number(m);
+  if(!Number.isFinite(pg)||pg<t){
+   alert('El pago es menor al total o no es válido.');
+   return;
+  }
+ }else if(!confirm(`¿Confirmar pago por Nequi de ${fmt(t)}?`))return;
+
+ try{
+  const resultado=await api(`/cuentas/${cur}/cobrar`,'POST',{pagado:pg,metodo});
+  
+  playSound(); // <--- SONIDO DE FACTURACIÓN EXITOSA
+  
+  if(pg>t) alert('Cambio para el cliente: '+fmt(pg-t));
+  
+  // CORRECCIÓN: Creamos una cuenta nueva para el siguiente cliente en lugar de abrir una pendiente
+  cur=null;
+  const r=await api('/cuentas','POST',{});
+  cur=r.id;
+  
+  await load();
+  cobro();
+ }catch(e){
+  console.error('Error al facturar:',e);
+  alert(e.message||'No se pudo facturar. Comprueba el historial de ventas antes de volver a intentarlo.')
+ }
+}
+
 async function anular(){if(!cur)return;if(confirm('¿Anular la cuenta por completo?')){try{await api(`/cuentas/${cur}`,'DELETE');cur=null;await load();cobro()}catch(e){alert(e.message)}}}
 
 // =========================================
