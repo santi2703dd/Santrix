@@ -188,7 +188,7 @@ function revisarStock() {
 
 async function salir(){try{await api('/logout','POST')}catch(e){}cur=null;login()}
 function login(){
- $('#app').innerHTML=`<div class="login-wrap"><section class="login-card"><div class="brand-mark">S</div><h1>Santrix POS</h1><p class="sub">Panel de ventas y administración</p><label for="u">USUARIO</label><input id="u" value="ADMIN" readonly><label for="k">CONTRASEÑA</label><input id="k" type="password" placeholder="Ingresa tu clave" autocomplete="current-password" onkeydown="if(event.key==='Enter')entrar()"><button class="p" onclick="entrar()">Ingresar al sistema →</button><div class="login-foot">Acceso exclusivo para el administrador</div></section></div>`;
+ $('#app').innerHTML=`<div class="login-wrap"><section class="login-card"><div class="brand-mark">S</div><h1>Santrix POS</h1><p class="sub">Panel de ventas y administración</p><label for="u">USUARIO</label><input id="u" value="ADMIN" readonly><label for="k">CONTRASEÑA</label><input id="k" type="password" placeholder="Ingresa tu clave" autocomplete="new-password" onkeydown="if(event.key==='Enter')entrar()"><button class="p" onclick="entrar()">Ingresar al sistema →</button><div class="login-foot">Acceso exclusivo para el administrador</div></section></div>`;
  $('#k').focus();
 }
 async function entrar(){try{await api('/login','POST',{usuario:$('#u').value,clave:$('#k').value});await init()}catch(e){if($('#k'))$('#k').value='';if(e.message!=='Sesión no autorizada')alert(e.message)}}
@@ -219,11 +219,11 @@ function cobro(){
  const c=C.find(x=>x.id==cur);
  $('#v').innerHTML=`<div class="g"><div class="card">
   <div style="display:flex;gap:10px">
-    <input id="sc" autocomplete="off" oninput="sug()" onkeydown="buscarEnter(event)" maxlength="40" placeholder="Escanee o escriba nombre / código" style="width:100%;font-size:18px">
+    <input id="sc" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="sug()" onkeydown="buscarEnter(event)" maxlength="40" placeholder="Escanee o escriba nombre / código" style="width:100%;font-size:18px">
     <button onclick="abrirCamara()" style="padding:0 20px;font-size:20px" title="Escanear con Cámara">📷</button>
   </div>
   <div id="sg"></div>
-  ${c?`${c.items.length?`<table><tr><th>Producto</th><th>Cantidad</th><th class="r">Total</th></tr>${c.items.map(i=>{const u=i.unidad_medida||'unidad';return `<tr><td>${i.nombre}<div class="hint">${fmt(i.precio)} por ${unidadNombre(u)}</div></td><td><div class="qty-controls"><button onclick="qty(${i.id},-${u==='kg'?'0.001':'1'})">−</button><input class="qty-input" type="number" min="0" step="${pasoUnidad(u)}" value="${formatoCantidad(i.cantidad,u)}" onchange="setQty(${i.id},this.value)" aria-label="Cantidad de ${i.nombre}"><button onclick="qty(${i.id},${u==='kg'?'0.001':'1'})">+</button></div><div class="hint">${unidadNombre(u)}</div></td><td class="r">${fmt(i.cantidad*i.precio)}</td></tr>`}).join('')}</table>
+  ${c?`${c.items.length?`<table><tr><th>Producto</th><th>Cantidad</th><th class="r">Total</th></tr>${c.items.map(i=>{const u=i.unidad_medida||'unidad';return `<tr><td>${i.nombre}<div class="hint">${fmt(i.precio)} por ${unidadNombre(u)}</div></td><td><div class="qty-controls"><button onclick="qty(${i.id},-${u==='kg'?'0.001':'1'})">−</button><input class="qty-input" type="number" min="0" step="${pasoUnidad(u)}" value="${formatoCantidad(i.cantidad,u)}" onchange="setQty(${i.id},this.value)" aria-label="Cantidad de ${i.nombre}" autocomplete="new-password"><button onclick="qty(${i.id},${u==='kg'?'0.001':'1'})">+</button></div><div class="hint">${unidadNombre(u)}</div></td><td class="r">${fmt(i.cantidad*i.precio)}</td></tr>`}).join('')}</table>
    <div class="total-panel"><div style="font-size:14px;font-weight:700">TOTAL A FACTURAR</div><div style="font-size:36px;font-weight:800">${fmt(total(c))}</div><div style="font-size:13px">Productos en esta cuenta: ${c.items.length}</div></div>
    <div class="action-row">
     <button class="p" onclick="cobrar('efectivo')">Efectivo (E)</button>
@@ -319,7 +319,6 @@ async function renombrarCuenta(id, nombreActual) {
  }
 }
 
-// NUEVA FUNCIÓN: ELIMINAR CUENTA RÁPIDO DESDE LA LISTA
 async function eliminarCuenta(id, nombre) {
  if(!confirm(`¿Eliminar la ${nombre} por completo?\nSe devolverá el stock de los productos a la bodega.`)) return;
  try {
@@ -384,7 +383,7 @@ function pedirClave(titulo){
  return new Promise(res=>{
   const w=document.createElement('div');
   w.style.cssText='position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:9998;padding:16px';
-  w.innerHTML=`<div class="card" style="width:min(100%,380px);margin:0"><b>${titulo}</b><p class="m">Ingresa la contraseña para continuar.</p><input id="pwd" type="password" style="width:100%"><div class="action-row" style="margin-top:14px;justify-content:flex-end"><button id="pc">Cancelar</button><button class="p" id="po">Confirmar</button></div></div>`;
+  w.innerHTML=`<div class="card" style="width:min(100%,380px);margin:0"><b>${titulo}</b><p class="m">Ingresa la contraseña para continuar.</p><input id="pwd" type="password" style="width:100%" autocomplete="new-password"><div class="action-row" style="margin-top:14px;justify-content:flex-end"><button id="pc">Cancelar</button><button class="p" id="po">Confirmar</button></div></div>`;
   document.body.appendChild(w);
   const i=w.querySelector('#pwd');i.focus(); const fin=v=>{w.remove();res(v)};
   w.querySelector('#pc').onclick=()=>fin(null); w.querySelector('#po').onclick=()=>fin(i.value);
@@ -430,20 +429,35 @@ function prod(){
   <b>📦 Entrada de Mercancía (Sumar Stock)</b>
   <p class="m">Escanea el producto, escribe cuántas unidades llegaron y presiona "Sumar".</p>
   <div class="form-row" style="margin-top:15px">
-    <input id="scanStock" placeholder="Escanee código de barras aquí..." onkeydown="if(event.key==='Enter'){event.preventDefault(); agregarStock();}" style="flex:2">
-    <input id="qtyStock" type="number" min="1" value="1" placeholder="Cantidad" style="flex:1;max-width:120px">
+    <!-- AQUI ESTA EL TRUCO: autocomplete="new-password" -->
+    <input id="scanStock" placeholder="Escanee código de barras aquí..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault(); agregarStock();}" style="flex:2">
+    <input id="qtyStock" type="number" min="1" value="1" placeholder="Cantidad" style="flex:1;max-width:120px" autocomplete="new-password">
     <button class="p" onclick="agregarStock()">Sumar al Inventario</button>
   </div>
   <p class="hint" id="msgStock" style="color:var(--green);font-weight:bold"></p>
  </div>
 
+ <!-- CREAR / EDITAR PRODUCTO -->
  <div class="card"><b>Crear / Editar Producto</b><input type="hidden" id="pid">
-  <p class="form-row"><input id="pn" placeholder="Nombre"><input id="pc" placeholder="Código de barras"><input id="pa" placeholder="Atajo (Tecla)" onkeydown="cap(event)" style="max-width:200px"></p>
-  <p class="form-row"><input id="pp" type="number" min="0" step="0.01" placeholder="Precio"><input id="pk" type="number" min="0" step="0.01" placeholder="Costo"><select id="pu" onchange="cambiarUnidadFormulario()"><option value="unidad">Unidad</option><option value="kg">Kilogramo (kg)</option><option value="g">Gramo (g)</option></select></p>
-  <p class="form-row"><input id="ps" type="number" min="0" step="1" placeholder="Stock Inicial"><input id="pm" type="number" min="0" step="1" placeholder="Stock Mínimo"></p>
+  <p class="form-row">
+   <input id="pn" placeholder="Nombre" autocomplete="new-password" autocorrect="off" spellcheck="false">
+   <input id="pc" placeholder="Código de barras" autocomplete="new-password" autocorrect="off" spellcheck="false">
+   <input id="pa" placeholder="Atajo (Tecla)" onkeydown="cap(event)" style="max-width:200px" autocomplete="new-password">
+  </p>
+  <p class="form-row">
+   <input id="pp" type="number" min="0" step="0.01" placeholder="Precio" autocomplete="new-password">
+   <input id="pk" type="number" min="0" step="0.01" placeholder="Costo" autocomplete="new-password">
+   <select id="pu" onchange="cambiarUnidadFormulario()"><option value="unidad">Unidad</option><option value="kg">Kilogramo (kg)</option><option value="g">Gramo (g)</option></select>
+  </p>
+  <p class="form-row">
+   <input id="ps" type="number" min="0" step="1" placeholder="Stock Inicial" autocomplete="new-password">
+   <input id="pm" type="number" min="0" step="1" placeholder="Stock Mínimo" autocomplete="new-password">
+  </p>
   <button class="p" onclick="guardar()">Guardar Producto</button> <button onclick="prod()">Limpiar</button>
   <p class="hint" id="ayudaUnidad"></p>
  </div>
+ 
+ <!-- INVENTARIO -->
  <div class="card"><b>Inventario Actual</b><table><tr><th>Producto</th><th>Precio</th><th>Stock</th><th></th></tr>${P.map(p=>{const u=p.unidad_medida||'unidad';return `<tr><td>${p.nombre}</td><td>${fmt(p.precio)} / ${unidadNombre(u)}</td><td style="color:${Number(p.stock)<=Number(p.stock_minimo)?'#f87171':'inherit'}">${formatoCantidad(p.stock,u)} ${unidadNombre(u)}</td><td><button onclick="edit(${p.id})">Editar</button> <button onclick="del(${p.id})">✕</button></td></tr>`}).join('')}</table></div>`;
 }
 
@@ -474,7 +488,7 @@ async function del(id){if(!confirm('¿Desactivar?'))return;try{await api('/produ
 // =========================================
 // CAJA Y ESTADÍSTICAS
 // =========================================
-function cajaV(){$('#v').innerHTML=caja?`<div class="card"><b>Caja abierta</b><p class="m">Inicial ${fmt(caja.monto_inicial)}</p><p>Efectivo: <b>${fmt(caja.ventas)}</b></p><p>Nequi: <b>${fmt(caja.nequi)}</b></p><button class="p" onclick="cerrar()">Cerrar caja</button></div>`:`<div class="card"><b>Caja cerrada</b><p><input id="mi" type="number" placeholder="Monto inicial"><button class="p" onclick="abrir()">Abrir caja</button></p></div>`}
+function cajaV(){$('#v').innerHTML=caja?`<div class="card"><b>Caja abierta</b><p class="m">Inicial ${fmt(caja.monto_inicial)}</p><p>Efectivo: <b>${fmt(caja.ventas)}</b></p><p>Nequi: <b>${fmt(caja.nequi)}</b></p><button class="p" onclick="cerrar()">Cerrar caja</button></div>`:`<div class="card"><b>Caja cerrada</b><p><input id="mi" type="number" placeholder="Monto inicial" autocomplete="new-password"><button class="p" onclick="abrir()">Abrir caja</button></p></div>`}
 async function abrir(){const monto=Number($('#mi').value||0);try{await api('/caja/abrir','POST',{monto});await load();if(caja&&C.length===0){const r=await api('/cuentas','POST',{});cur=r.id;await load()}cajaV()}catch(e){alert(e.message)}}
 async function cerrar(){const v=prompt('¿Cuánto efectivo hay?');if(v===null)return;const contado=Number(v);try{const r=await api('/caja/cerrar','POST',{contado});alert(`Esperado: ${fmt(r.esperado)}\nContado: ${fmt(contado)}\nDiferencia: ${fmt(r.diferencia)}`);await load();cajaV()}catch(e){alert(e.message)}}
 
