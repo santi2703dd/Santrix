@@ -276,6 +276,26 @@ app.post('/api/cuentas', h(async (req, res) => {
   res.json(cuenta);
 }));
 
+// ACTUALIZAR NOMBRE DE LA CUENTA
+app.post('/api/cuentas/:id/nombre', h(async (req, res) => {
+  const nombre = String(req.body.nombre || '').trim();
+  if (!nombre) throw new Error('El nombre no puede estar vacío.');
+
+  await q(`
+    UPDATE cuentas SET nombre=$1 WHERE id=$2 AND estado='abierta'
+  `, [nombre, req.params.id]);
+  
+  res.json({ ok: 1 });
+}));
+
+// =========================================
+// VACIAR CUENTA (BORRAR ITEMS)
+// =========================================
+app.delete('/api/cuentas/:id/items', h(async (req, res) => {
+  await q('DELETE FROM cuenta_items WHERE cuenta_id=$1', [req.params.id]);
+  res.json({ ok: 1 });
+}));
+
 // =========================================
 // AGREGAR PRODUCTOS A CUENTAS
 // =========================================
