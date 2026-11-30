@@ -101,7 +101,7 @@ function login(){
 async function entrar(){try{await api('/login','POST',{usuario:$('#u').value,clave:$('#k').value});await init()}catch(e){if($('#k'))$('#k').value='';if(e.message!=='Sesión no autorizada')alert(e.message)}}
 async function load(){[P,C,caja]=await Promise.all([api('/productos'),api('/cuentas'),api('/caja')]);if(!C.find(x=>x.id==cur))cur=C[0]?.id||null;revisarStock();}
 async function init(){await api('/yo');await load();if(caja&&C.length===0){const r=await api('/cuentas','POST',{});cur=r.id;await load()}show(tab)}
-function show(t){tab=t;$('#app').innerHTML=`<nav>${[['facturar','Facturar'],['prod','Productos'],['caja','Caja'],['stats','Estadísticas']].map(([k,l])=>`<button class="${k===t?'on':''}" onclick="show('${k}')">${l}</button>`).join('')}<span class="m" style="margin-left:auto;align-self:center">Administrador <button onclick="salir()">Salir</button></span></nav><main id="v"></main>`;({facturar:cobro,prod,caja:cajaV,stats})[t]()}
+function show(t){tab=t;$('#app').innerHTML=`<nav>${[['facturar','Facturar'],['prod','Productos'],['caja','Caja'],['hist','Historial'],['stats','Estadísticas']].map(([k,l])=>`<button class="${k===t?'on':''}" onclick="show('${k}')">${l}</button>`).join('')}<span class="m" style="margin-left:auto;align-self:center">Administrador <button onclick="salir()">Salir</button></span></nav><main id="v"></main>`;({facturar:cobro,prod,caja:cajaV,hist:hist,stats})[t]()}
 
 // =========================================
 // FACTURACIÓN
@@ -122,7 +122,6 @@ function guardarPendiente(){if(!cur)return;cur=null;cobro()}
 function sug(){const v=nz($('#sc').value.trim());M=v?P.filter(p=>nz(p.nombre).includes(v)||String(p.codigo_barras||'').includes(v)).sort((a,b)=>Number(nz(b.nombre).startsWith(v))-Number(nz(a.nombre).startsWith(v))).slice(0,8):[];sel=0;pintar()}
 function pintar(){const g=$('#sg');if(!g)return;g.innerHTML=M.map((p,i)=>{const u=p.unidad_medida||'unidad';return `<button class="${i===sel?'on':''}" onclick="add(${p.id})" ${Number(p.stock)<=0?'disabled':''}>${p.nombre} · ${fmt(p.precio)} por ${unidadNombre(u)} · Stock: ${formatoCantidad(p.stock,u)} ${unidadNombre(u)}${Number(p.stock)<=0?' · AGOTADO':''}</button>`}).join('');}
 
-// NUEVA FUNCION PARA ENTER
 function buscarEnter(e) {
   if (e.key === 'Enter') {
     e.preventDefault();
@@ -145,6 +144,43 @@ async function setQty(id,valor){try{const cantidad=Number(valor);if(!Number.isFi
 async function cobrar(metodo){const c=C.find(x=>x.id==cur);if(!c||!c.items.length){alert('Esta cuenta no tiene productos para facturar.');return}const t=total(c);let pg=t;if(metodo==='efectivo'){const m=prompt(`TOTAL A PAGAR: ${fmt(t)}\n¿Con cuánto paga? (vacío = pago exacto)`,'');if(m===null)return;pg=m===''?t:Number(m);if(!Number.isFinite(pg)||pg<t){alert('El pago es menor al total o no es válido.');return}}else if(!confirm(`¿Confirmar pago por Nequi de ${fmt(t)}?`))return;
  try{const resultado=await api(`/cuentas/${cur}/cobrar`,'POST',{pagado:pg,metodo});if(pg>t)alert('Cambio para el cliente: '+fmt(pg-t));cur=null;await load();if(C.length===0){const r=await api('/cuentas','POST',{});cur=r.id;await load()}cobro()}catch(e){console.error('Error al facturar:',e);alert(e.message||'No se pudo facturar. Comprueba el historial de ventas antes de volver a intentarlo.')}}
 async function anular(){if(!cur)return;if(confirm('¿Anular la cuenta?')){try{await api(`/cuentas/${cur}`,'DELETE');cur=null;await load();cobro()}catch(e){alert(e.message)}}}
+
+// =========================================
+// HISTORIAL Y DEVOLUCIONES
+// =========================================
+function pedirClave(titulo){
+ return new Promise(res=>{
+  const w=document.createElement('div');
+  w.style.cssText='position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:9998;padding:16px';
+  w.innerHTML=`<div class="card" style="width:min(100%,380px);margin:0"><b>${titulo}</b><p class="m">Ingresa la contraseña de administrador para continuar.</p><input id="pwd" type="password" style="width:100%" autocomplete="off"><div class="action-row" style="margin-top:14px;justify-content:flex-end"><button id="pc">Cancelar</button><button class="p" id="po">Confirmar</button></div></div>`;
+  document.body.appendChild(w);
+  const i=w.querySelector('#pwd');i.focus();
+  const fin=v=>{w.remove();res(v)};
+  w.querySelector('#pc').onclick=()=>fin(null);
+  w.querySelector('#po').onclick=()=>fin(i.value);
+  i.onkeydown=e=>{if(e.key==='Enter')fin(i.value);if(e.key==='Escape')fin(null)};
+ });
+}
+
+async function hist(){
+ try{
+  const V=await api('/ventas');
+  $('#v').innerHTML=V.length?V.map(v=>{
+   const dev=v.estado==='devuelta';
+   return `<div class="card"><div class="form-row" style="justify-content:space-between"><b>Venta #${v.id}</b><span class="m">${new Date(v.fecha).toLocaleString('es-CO')}</span></div>
+   <p class="hint">${v.metodo_pago} · ${v.cajero}${dev?` · <span style="color:var(--red)">DEVUELTA el ${new Date(v.devuelta_en).toLocaleString('es-CO')}</span>`:''}</p>
+   <table><tr><th>Producto</th><th>Cantidad</th><th class="r">Subtotal</th></tr>${v.items.map(i=>`<tr><td>${i.nombre}</td><td>${Number(i.cantidad)}</td><td class="r">${fmt(i.subtotal)}</td></tr>`).join('')}</table>
+   <div class="form-row" style="justify-content:space-between;margin-top:10px"><span class="big" style="${dev?'text-decoration:line-through;color:var(--muted)':''}">${fmt(v.total)}</span>${dev?'':`<button onclick="devolver(${v.id})">Devolver venta</button>`}</div></div>`;
+  }).join(''):'<div class="card empty">Todavía no hay ventas.</div>';
+ }catch(e){alert(e.message)}
+}
+
+async function devolver(id){
+ const clave=await pedirClave('Devolver venta #'+id);
+ if(clave===null)return;
+ try{await api(`/ventas/${id}/devolver`,'POST',{clave});await load();hist()}
+ catch(e){alert(e.message)}
+}
 
 // =========================================
 // ATAJOS DE TECLADO
