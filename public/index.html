@@ -22,8 +22,15 @@ main{padding:24px 18px 48px;max-width:1280px;margin:auto}
 table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:11px 10px;text-align:left;border-bottom:1px solid var(--line)}th{color:#b7c3bc;font-size:12px;text-transform:uppercase;letter-spacing:.06em}tr:last-child td{border-bottom:0}
 .big{font-size:32px;font-weight:800}.m{color:var(--muted)}.r{text-align:right}#sg{position:relative;z-index:2}#sg button{display:block;width:100%;text-align:left;margin:0;border-radius:0;background:#202629}#sg button:first-child{border-radius:10px 10px 0 0}#sg button:last-child{border-radius:0 0 10px 10px}#sg button.on{background:var(--green2);color:#fff}#sg button:disabled{opacity:.45;cursor:not-allowed}#v>.card{min-height:100px}
 .login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 10%,#1c5534 0,transparent 42%),#101413}.login-card{width:min(100%,470px);padding:38px;background:linear-gradient(155deg,#222b27,#171d1a);border:1px solid #3c5145;border-radius:24px;box-shadow:0 28px 80px #0008}.brand-mark{width:58px;height:58px;display:grid;place-items:center;border-radius:18px;background:linear-gradient(135deg,#22c55e,#08743a);font-size:28px;font-weight:900;box-shadow:0 10px 24px #16a34a44}.login-card h1{font-size:30px;letter-spacing:-.04em;margin:18px 0 4px}.login-card .sub{color:var(--muted);margin:0 0 26px}.login-card label{display:block;color:#c6d0ca;font-size:13px;font-weight:700;margin:16px 0 7px}.login-card input{width:100%;min-height:52px;font-size:16px}.login-card button{width:100%;min-height:52px;margin-top:20px;font-size:16px}.login-foot{text-align:center;color:#87938c;font-size:12px;margin-top:20px}
-.total-panel{background:linear-gradient(135deg,#14532d,#166534);color:#fff;padding:20px 22px;border-radius:14px;margin:18px 0;border:1px solid #3b9b5d}.action-row{display:flex;gap:9px;flex-wrap:wrap}.action-row button{min-height:46px}.account-list{display:grid;gap:8px}.account-list button{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px;padding:12px}.hint{font-size:13px;color:var(--muted)}
+.total-panel{background:linear-gradient(135deg,#14532d,#166534);color:#fff;padding:20px 22px;border-radius:14px;margin:18px 0;border:1px solid #3b9b5d}.action-row{display:flex;gap:9px;flex-wrap:wrap}.action-row button{min-height:46px}.account-list{display:grid;gap:8px}.hint{font-size:13px;color:var(--muted)}
 .shortcut-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:12px}.shortcut-item{display:flex;align-items:center;gap:10px;padding:11px;background:#171d1a;border:1px solid var(--line);border-radius:11px}.keycap{min-width:42px;text-align:center;padding:5px 8px;background:#303a34;border:1px solid #526157;border-bottom-width:3px;border-radius:7px;font-weight:800;color:#e9f5ed}.empty{padding:18px;border:1px dashed #46534b;border-radius:12px;color:var(--muted);text-align:center}.qty-input{width:100px;min-width:85px;text-align:center;padding:8px}.qty-controls{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.qty-controls button{padding:7px 10px}.form-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.form-row input{flex:1;min-width:150px}.form-row select{min-width:150px;min-height:42px}
+
+/* ESTILOS DE LA CUENTA CON EL LAPIZ INTEGRADO */
+.account-btn { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; background: #171b1e; transition: .15s; }
+.account-btn:hover { background: #252c29; border-color: #5d7065; }
+.account-btn.p { background: linear-gradient(135deg, #19a653, #11753a); border-color: #19a653; box-shadow: 0 5px 14px #16a34a22; }
+.account-btn .btn-edit { background: rgba(0,0,0,0.2); border: none; padding: 8px 10px; border-radius: 8px; font-size: 16px; transition: .1s; }
+.account-btn .btn-edit:hover { background: rgba(0,0,0,0.4); transform: scale(1.05); }
 
 /* ESTILOS DE LAS NOTIFICACIONES */
 #toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; }
@@ -122,9 +129,12 @@ function cobro(){
    </div>`:'<p class="m">Esta cuenta está vacía. Agrega productos o selecciona otra cuenta.</p>'}`:'<p class="m">No hay una cuenta seleccionada. Abre una cuenta pendiente o crea una nueva.</p>'}
  </div><div class="card"><b>Cuentas pendientes (${C.length})</b><button class="p" onclick="nueva()">Nueva cuenta</button><p class="m">Las cuentas se guardan automáticamente.</p><div class="account-list">
   ${C.map(x=>`
-   <div style="display:flex;gap:5px;width:100%">
-    <button class="${x.id==cur?'p':''}" style="flex:1" onclick="abrirCuenta(${x.id})"><span>${x.nombre}</span><b>${fmt(total(x))}</b></button>
-    <button onclick="renombrarCuenta(${x.id}, '${x.nombre.replace(/'/g, "\\'")}')" style="padding:0 15px;background:#252c29;border-color:#343c3a" title="Renombrar cuenta">✏️</button>
+   <div class="account-btn ${x.id==cur?'p':''}" onclick="abrirCuenta(${x.id})">
+    <div style="display:flex;flex-direction:column;gap:2px;text-align:left">
+     <span style="font-weight:600;font-size:14px">${x.nombre}</span>
+     <b style="font-size:16px">${fmt(total(x))}</b>
+    </div>
+    <button class="btn-edit" onclick="event.stopPropagation();renombrarCuenta(${x.id}, '${x.nombre.replace(/'/g, "\\'")}')" title="Renombrar cuenta">✏️</button>
    </div>
   `).join('')||'<span class="m">No hay cuentas pendientes.</span>'}
  </div></div></div>`;
@@ -135,7 +145,7 @@ function guardarPendiente(){if(!cur)return;cur=null;cobro()}
 function sug(){const v=nz($('#sc').value.trim());M=v?P.filter(p=>nz(p.nombre).includes(v)||String(p.codigo_barras||'').includes(v)).sort((a,b)=>Number(nz(b.nombre).startsWith(v))-Number(nz(a.nombre).startsWith(v))).slice(0,8):[];sel=0;pintar()}
 function pintar(){const g=$('#sg');if(!g)return;g.innerHTML=M.map((p,i)=>{const u=p.unidad_medida||'unidad';return `<button class="${i===sel?'on':''}" onclick="add(${p.id})" ${Number(p.stock)<=0?'disabled':''}>${p.nombre} · ${fmt(p.precio)} por ${unidadNombre(u)} · Stock: ${formatoCantidad(p.stock,u)} ${unidadNombre(u)}${Number(p.stock)<=0?' · AGOTADO':''}</button>`}).join('');}
 
-// NUEVA FUNCION DE ENTER
+// DOBLE ENTER
 function buscarEnter(e) {
   if (e.key === 'Enter') {
     e.preventDefault();
@@ -150,7 +160,6 @@ function buscarEnter(e) {
         alert('Producto no encontrado');
       }
     } else {
-      // DOBLE ENTER: Si el buscador ya está vacío, quita el foco para facturar
       e.target.blur();
     }
   }
