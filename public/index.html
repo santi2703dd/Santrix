@@ -25,12 +25,13 @@ table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:11px 10p
 .total-panel{background:linear-gradient(135deg,#14532d,#166534);color:#fff;padding:20px 22px;border-radius:14px;margin:18px 0;border:1px solid #3b9b5d}.action-row{display:flex;gap:9px;flex-wrap:wrap}.action-row button{min-height:46px}.account-list{display:grid;gap:8px}.hint{font-size:13px;color:var(--muted)}
 .shortcut-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:12px}.shortcut-item{display:flex;align-items:center;gap:10px;padding:11px;background:#171d1a;border:1px solid var(--line);border-radius:11px}.keycap{min-width:42px;text-align:center;padding:5px 8px;background:#303a34;border:1px solid #526157;border-bottom-width:3px;border-radius:7px;font-weight:800;color:#e9f5ed}.empty{padding:18px;border:1px dashed #46534b;border-radius:12px;color:var(--muted);text-align:center}.qty-input{width:100px;min-width:85px;text-align:center;padding:8px}.qty-controls{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.qty-controls button{padding:7px 10px}.form-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.form-row input{flex:1;min-width:150px}.form-row select{min-width:150px;min-height:42px}
 
-/* ESTILOS DE LA CUENTA CON EL LAPIZ INTEGRADO */
+/* ESTILOS DE LA CUENTA CON LAPIZ Y BASURA */
 .account-btn { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; background: #171b1e; transition: .15s; }
 .account-btn:hover { background: #252c29; border-color: #5d7065; }
 .account-btn.p { background: linear-gradient(135deg, #19a653, #11753a); border-color: #19a653; box-shadow: 0 5px 14px #16a34a22; }
-.account-btn .btn-edit { background: rgba(0,0,0,0.2); border: none; padding: 8px 10px; border-radius: 8px; font-size: 16px; transition: .1s; }
-.account-btn .btn-edit:hover { background: rgba(0,0,0,0.4); transform: scale(1.05); }
+.account-btn .btn-action { background: rgba(0,0,0,0.2); border: none; padding: 8px; border-radius: 8px; font-size: 16px; transition: .1s; line-height: 1; }
+.account-btn .btn-edit:hover { background: rgba(255,255,255,0.2); transform: scale(1.1); }
+.account-btn .btn-del:hover { background: rgba(239, 68, 68, 0.3); transform: scale(1.1); }
 
 /* ESTILOS DE LAS NOTIFICACIONES */
 #toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; }
@@ -140,7 +141,7 @@ function abrirCamara() {
     },
     (errorMessage) => {}
   ).catch(err => {
-    alert("No se pudo acceder a la cámara. Asegúrate de dar permisos o usar HTTPS.");
+    alert("No se pudo acceder a la cámara.");
     cerrarCamara();
   });
 }
@@ -192,7 +193,6 @@ function login(){
 }
 async function entrar(){try{await api('/login','POST',{usuario:$('#u').value,clave:$('#k').value});await init()}catch(e){if($('#k'))$('#k').value='';if(e.message!=='Sesión no autorizada')alert(e.message)}}
 
-// CORRECCIÓN MAESTRA: Si no hay cuenta, crea una nueva. NUNCA abre una pendiente sola.
 async function load(){
  [P,C,caja]=await Promise.all([api('/productos'),api('/cuentas'),api('/caja')]);
  
@@ -239,7 +239,10 @@ function cobro(){
      <span style="font-weight:600;font-size:14px">${x.nombre}</span>
      <b style="font-size:16px">${fmt(total(x))}</b>
     </div>
-    <button class="btn-edit" onclick="event.stopPropagation();renombrarCuenta(${x.id}, '${x.nombre.replace(/'/g, "\\'")}')" title="Renombrar cuenta">✏️</button>
+    <div style="display:flex;gap:4px">
+     <button class="btn-action btn-edit" onclick="event.stopPropagation();renombrarCuenta(${x.id}, '${x.nombre.replace(/'/g, "\\'")}')" title="Renombrar cuenta">✏️</button>
+     <button class="btn-action btn-del" onclick="event.stopPropagation();eliminarCuenta(${x.id}, '${x.nombre.replace(/'/g, "\\'")}')" title="Eliminar cuenta rápida">🗑️</button>
+    </div>
    </div>
   `).join('')||'<span class="m">No hay cuentas pendientes.</span>'}
  </div></div></div>`;
@@ -314,6 +317,17 @@ async function renombrarCuenta(id, nombreActual) {
  if (nuevo !== null && nuevo.trim() !== '' && nuevo.trim() !== nombreActual) {
   try { await api(`/cuentas/${id}/nombre`, 'POST', { nombre: nuevo.trim() }); await load(); cobro(); } catch(e) { alert(e.message); }
  }
+}
+
+// NUEVA FUNCIÓN: ELIMINAR CUENTA RÁPIDO DESDE LA LISTA
+async function eliminarCuenta(id, nombre) {
+ if(!confirm(`¿Eliminar la ${nombre} por completo?\nSe devolverá el stock de los productos a la bodega.`)) return;
+ try {
+  await api(`/cuentas/${id}`, 'DELETE');
+  if (cur == id) cur = null;
+  await load();
+  cobro();
+ } catch(e) { alert(e.message); }
 }
 
 async function nueva(){
@@ -445,9 +459,9 @@ async function agregarStock() {
   $('#qtyStock').value = '1';
   $('#scanStock').focus();
   
-  await load(); // Recarga los datos de fondo
-  prod(); // Vuelve a dibujar la pantalla para ver el stock actualizado
-  $('#scanStock').focus(); // Le devuelve el foco al escáner
+  await load();
+  prod(); 
+  $('#scanStock').focus();
  } catch(e) { alert(e.message); }
 }
 
